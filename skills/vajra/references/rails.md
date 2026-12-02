@@ -52,7 +52,7 @@ status / log                     where the run is, and what happened
 
 When the agent reaches a `[human-gate]` step, `flow step <n>` interrupts the run, exits with code 3 and prints a STOP message. The gate resumes only when the human:
 
-- answers the agent's question. The agent puts Approve / Reject to them in its choice dialog or buttons where it has them (Claude Code's AskUserQuestion, a host's decision card), in plain words only where it has none, and ends its turn. The human taps a choice or replies as they would to anyone (`ok, ship it`, `明日にして`). The agent reads what they meant and records it with `flow answer approve` or `flow answer reject --note "<why>"`. The rails do not read the words, so no phrase, number or host format is required, and the agent's wording of the record cannot fail to match. They check that the human has spoken: while a question waits, `flow.mjs` keeps every message the user sends (the prompt hook runs only on the user's own prompts) and every pick from a choice dialog the agent could not pre-fill (see `scripts/lib/ask.mjs`), and accepts an answer only once one has come since the question was asked, so the agent cannot answer before the user has. What the user sent is logged with the decision. Every hint the rails give while a question waits (on each prompt, in `flow status`) says to record an answer that has come rather than ask again; or
+- answers the agent's question. The agent puts Approve / Reject to them in its choice dialog or buttons where it has them (Claude Code's AskUserQuestion, Copilot's ask_user, Codex's request_user_input, a host's decision card), in plain words only where it has none, and ends its turn. The human taps a choice or replies as they would to anyone (`ok, ship it`, `明日にして`). The agent reads what they meant and records it with `flow answer approve` or `flow answer reject --note "<why>"`. The rails do not read the words, so no phrase, number or host format is required, and the agent's wording of the record cannot fail to match. They check that the human has spoken: while a question waits, `flow.mjs` keeps every message the user sends (the prompt hook runs only on the user's own prompts) and every pick from a choice dialog the agent could not pre-fill (see `scripts/lib/ask.mjs`), and accepts an answer only once one has come since the question was asked, so the agent cannot answer before the user has. What the user sent is logged with the decision. Every hint the rails give while a question waits (on each prompt, in `flow status`) says to record an answer that has come rather than ask again; or
 - answers the elicitation dialog, when the optional MCP server is installed and the client supports elicitation; or
 - runs `node <skill>/scripts/flow.mjs approve` (or `reject --reason …`) in their own terminal.
 
@@ -64,6 +64,8 @@ The skill's own files (playbooks, profile, scripts), the project bindings in `pr
 
 1. The agent runs `flow request suspend --reason "<what it will change>"`. Like a gate, this exits with code 3 and tells the agent to say what it will change and end its turn. The hooks point the agent to this command whenever they refuse such a change.
 2. The human answers, in the agent's choice dialog or in their own words, and the agent records it with `flow answer suspend` or `flow answer decline`, held to the same check as a gate. With the MCP server, `flow_request_suspend` asks in an elicitation dialog instead.
+
+The human need not wait to be asked. When the rails are in their way, they say so in their own words ("take the guard off"), and the agent records `flow answer suspend` straight away: the message that started the agent's current turn backs it, and is used up by it. A message from an earlier turn never does (the stop hook ends the turn), so the agent cannot suspend on something said long before. Every refusal from the hooks ends with this way out.
 3. The agent makes the change and runs `flow unsuspend`, which only tightens the rails, so the agent may run it.
 
 Each answer is recorded for its own question: `answer approve|reject` for the gate, `answer suspend|decline` for the request, and neither works unless that question waits. The agent may withdraw its request with `flow request cancel`. The human can still run `flow suspend` and `flow unsuspend` in a terminal.
@@ -78,15 +80,20 @@ A permission prompt (a hook answering `ask`) is deliberately not used for any of
 
 ## Rails levels
 
-| | advisory | standard | strict |
-|---|---|---|---|
-| Runtime enforces transitions, gates and checks when used | ✓ | ✓ | ✓ |
-| Run state injected at session start and on every prompt during a run | ✓ | ✓ | ✓ |
-| Approvals only from the human; `.flow/` protected | ✓ (chat approvals) | ✓ | ✓ |
-| Guarded `irreversible` commands blocked outside their approved step | | ✓ | ✓ |
-| Edits limited to the active playbook's `writes` | | ✓ | ✓ |
-| Stopping mid-playbook bounced once per state of progress | | ✓ | ✓ |
-| Edits blocked when no playbook is active | | | ✓ |
+The level is the user's choice when the skill is made, `none` unless they choose more ([composition.md](composition.md#6-lay-the-rails)).
+
+| | none | advisory | standard | strict |
+|---|---|---|---|---|
+| Runtime enforces transitions, gates and checks when used | ✓ | ✓ | ✓ | ✓ |
+| Hooks installed | | ✓ | ✓ | ✓ |
+| Run state injected at session start and on every prompt during a run | | ✓ | ✓ | ✓ |
+| Approvals only from the human; `.flow/` protected | | ✓ (chat approvals) | ✓ | ✓ |
+| Guarded `irreversible` commands blocked outside their approved step | | | ✓ | ✓ |
+| Edits limited to the active playbook's `writes` | | | ✓ | ✓ |
+| Stopping mid-playbook bounced once per state of progress | | | ✓ | ✓ |
+| Edits blocked when no playbook is active | | | | ✓ |
+
+The level can change at any time while the skill is in use ([evolve.md](../workflows/evolve.md#change-the-enforcement-in-use)). `flow install` follows it: above `none` it writes the hooks, and at `none` it removes this skill's hooks and writes only the project file. Hooks left installed at `none` do nothing. Gates answered through the CLI are recorded on the agent's word, since no hook hears the user.
 
 ## Installing
 
@@ -105,7 +112,7 @@ Three agents are supported: Claude Code, Codex and GitHub Copilot. The hook comm
 | `codex` | `.codex/hooks.json` (runs once the project is trusted and the hooks are reviewed with `/hooks`) | `.codex/config.toml` |
 | `copilot` | `.github/hooks/<skill>.json` (read by Copilot CLI, cloud agent and VS Code) | by hand |
 
-Each uses the events SessionStart, UserPromptSubmit, PreToolUse and Stop. Installing merges entries without touching anything else, replaces the entries an earlier install wrote, and is idempotent. When the project has no `.flow/<skill>/project.md` yet, it also writes a skeleton listing each binding with its description; fill in every value before the first run. It never overwrites an existing project file. The hook reads the payload fields the three share (`cwd`, `tool_name`, `tool_input`, `prompt`, `hook_event_name`). It recognizes their shell tools (`Bash`, `shell`, `exec_command`, `powershell`, `run_in_terminal`) and edit tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`, Copilot's `create` and `edit`, VS Code's `create_file`, `replace_string_in_file` and the like); any other tool is read by its input (see Limits).
+Each uses the events SessionStart, UserPromptSubmit, PreToolUse and Stop, plus PostToolUse for its choice dialog, so the user's pick is kept like a message they sent. The runtime knows a dialog by its shape (a question with options or choices), so only the installer names each agent's tool. Installing merges entries without touching anything else, replaces the entries an earlier install wrote, and is idempotent. When the project has no `.flow/<skill>/project.md` yet, it also writes a skeleton listing each binding with its description; fill in every value before the first run. It never overwrites an existing project file. The hook reads the payload fields the three share (`cwd`, `tool_name`, `tool_input`, `prompt`, `hook_event_name`). It recognizes their shell tools (`Bash`, `shell`, `exec_command`, `powershell`, `run_in_terminal`) and edit tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`, Copilot's `create` and `edit`, VS Code's `create_file`, `replace_string_in_file` and the like); any other tool is read by its input (see Limits).
 
 ### Several agents in one repository
 

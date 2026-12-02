@@ -32,6 +32,8 @@ const HARNESSES = {
     hooks: () => ".codex/hooks.json",
     fromRoot: true,
     entry: (command) => ({ hooks: [{ type: "command", command }] }),
+    // Codex's choice dialog; its PostToolUse also runs for local function tools.
+    extra: { "post-tool-use": ["PostToolUse", "^request_user_input$"] },
     mcp: { file: ".codex/config.toml", format: "toml" },
     note: "Codex runs project hooks once the project is trusted and you have reviewed the hooks with /hooks.",
   },
@@ -41,6 +43,8 @@ const HARNESSES = {
     hooks: () => `.github/hooks/${skillName}.json`,
     entry: (command) => ({ type: "command", command, cwd: "." }),
     version: 1,
+    // Copilot reports its ask_user tool as AskUserQuestion to hooks in this format.
+    extra: { "post-tool-use": ["PostToolUse", "AskUserQuestion"] },
     note: "Copilot CLI runs repository hooks only in a folder you have trusted, and ignores UserPromptSubmit output, so run state is injected only at session start; chat approvals are still recorded.",
   },
 };
@@ -65,6 +69,9 @@ export function install(root, o) {
   // This skill's hook commands in any form an earlier install wrote; they are replaced, not added to.
   const ours = (c) => typeof c === "string" && /flow\.mjs["']?\s+hook\s/.test(c) && (c.includes(rel) || c.includes(script));
 
+  // Install follows the level the user chose, so it is also how the level changes in use: a
+  // graph-only skill (`rails: none`) gets its hooks removed, and only its project file is written.
+  const graphOnly = (() => { const g = loadGraph(root); return g.ok && (g.profile.rails || "standard") === "none"; })();
   for (const name of names) {
     const h = HARNESSES[name];
     const target = !inRoot ? JSON.stringify(script) : h.fromRoot ? `"${ROOT}/${rel}"` : JSON.stringify(rel);
@@ -79,9 +86,19 @@ export function install(root, o) {
       const list = (events[native] || [])
         .map((x) => (x.hooks ? { ...x, hooks: x.hooks.filter((y) => !ours(y.command)) } : x))
         .filter((x) => !ours(x.command) && !(x.hooks && !x.hooks.length));
-      list.push(entry);
-      events[native] = list;
-      if (!before.includes(JSON.stringify(entry))) changed.push(native);
+      if (!graphOnly) list.push(entry);
+      if (list.length) events[native] = list; else delete events[native];
+      if (graphOnly ? before !== JSON.stringify(list) : !before.includes(JSON.stringify(entry))) changed.push(native);
+    }
+    if (graphOnly) {
+      // Leave no file behind that this install would have made and that now holds nothing.
+      if (!fs.existsSync(path.join(root, file)) && !writes.has(file)) { report.push(`${name}: no hooks (rails: none)`); continue; }
+      if (!Object.keys(events).length) delete cfg.hooks;
+      // A file that held only this skill's hooks (Copilot's own) goes with them.
+      const empty = Object.keys(cfg).every((k) => k === "version");
+      writes.set(file, empty ? null : cfg);
+      report.push(`${name}: ${changed.length ? `hooks ${changed.join(", ")} removed from ${file}` : "no hooks"}${empty ? `, ${file} deleted` : ""} (rails: none, the graph only)`);
+      continue;
     }
     writes.set(file, cfg);
     report.push(`${name}: ${changed.length ? `hooks ${changed.join(", ")} written` : "hooks already present"} in ${file}${h.note ? ` (${h.note})` : ""}`);
@@ -129,6 +146,7 @@ export function install(root, o) {
 
   const out = [];
   for (const [file, content] of writes) {
+    if (content === null) { if (o["dry-run"]) out.push(`--- ${file}\n(deleted)`); else fs.rmSync(path.join(root, file), { force: true }); continue; }
     const text = typeof content === "string" ? content : JSON.stringify(content, null, 2) + "\n";
     if (o["dry-run"]) out.push(`--- ${file}\n${text}`);
     else { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); }

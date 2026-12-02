@@ -20,7 +20,7 @@ Change an existing generated skill without losing what already works. Copy these
 | New recurring use case | Add one playbook with a route and exits |
 | Repeated failure (bugs escaping, rework) | Add a proof requirement or gate exactly where the failure entered |
 | New domain area (a vision system added to a robot, hardware arriving) | Add an area to the domain model with its facets; adapt evidence, irreversible commands and rails; add its playbooks |
-| Rails too loose or too tight (an irreversible command slipped through, hooks block routine work) | Add the missing `irreversible` pattern or `writes` path through a binding; change `rails` with the reason |
+| Rails too loose or too tight (an irreversible command slipped through, hooks block routine work, approvals get in the way, "I only want the graph") | Follow [Change the enforcement in use](#change-the-enforcement-in-use) |
 | The repository changed (a command renamed, a directory moved), or the skill is reused in another repository | Change only the values in `.flow/<name>/project.md`; the skill stays as it is. Add a binding only when a new kind of value is needed |
 
 ## 3. Consult
@@ -50,6 +50,20 @@ Walk the request that motivated the change through the new graph and confirm the
 ## 7. Hand over
 
 Reply with what changed (playbooks added, removed or edited; gates moved), why (the profile change), and the updated Mermaid graph.
+
+## Change the enforcement in use
+
+How much a skill enforces (its hooks and how gates are approved) is never fixed at generation. Change it whenever the user asks, or when the log shows the rails costing more than they protect. This is a consult on the installed skill, grounded in what the rails actually did.
+
+1. **Gather the evidence.** Run `node <skill-dir>/scripts/flow.mjs log --summary` in the project: what the hooks blocked and why, how many gates were asked and how long they waited, and how often the user took the rails off. Find which agents run the hooks (look for `flow.mjs hook` in `.claude/settings*.json`, `.codex/hooks.json` and `.github/hooks/*.json`), and read the profile's `rails`, each playbook's `irreversible` and `writes`, and its `[human-gate]` steps.
+2. **Consult** ([consult.md](consult.md)), scoped to enforcement, in one or two rounds of choices pre-set to your recommendation. Ground each question in the evidence ("the hooks blocked 14 edits outside `writes` in ship, all harmless: drop its `writes`?"). Typical questions:
+   - The level: `none` (the graph only), `advisory`, `standard` or `strict` ([../references/rails.md](../references/rails.md#rails-levels)).
+   - Per guard: keep, narrow or drop each `irreversible` pattern and `writes` limit that blocked work or let something through.
+   - Per gate: keep it as a gate, turn it into a plain step, or move it to where the risk is.
+   - The agents the hooks run for, and the scope (shared or personal settings).
+   Challenge both directions: what went wrong without a rail, and what a rail cost without catching anything.
+3. **Apply.** If hooks are installed, the skill's files are protected: suspend the rails as in step 1 (the user can also just say so). Change `rails` and the playbooks' frontmatter, add a dated `## History` line with the evidence and the choice, and validate. Then run `node <skill-dir>/scripts/flow.mjs install --harness <agents>` with the same `--scope`: install follows the level, so it writes the hooks for a level above `none` and removes this skill's hooks (and nothing else) at `none`. Run `unsuspend` if the hooks remain.
+4. **Hand over.** Say what is enforced now, what no longer is, and how to change it again (ask for it in Evolve).
 
 ## Update to a new vajra
 

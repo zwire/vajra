@@ -113,7 +113,8 @@ export function cmdStep(g, state, st, [nArg], o) {
     if (o.skip) refuse("a human gate cannot be skipped");
     if (run.steps[n].status === "done") refuse(`step ${n} is already approved`);
     if (run.steps[n].status === "rejected") refuse(`step ${n} was rejected; finish the playbook and take the exit that fits`);
-    run.awaiting = { step: n, since: now() };
+    // Asking again keeps the time of the first ask, so a reply that came in between still counts.
+    run.awaiting = { step: n, since: run.awaiting?.step === n ? run.awaiting.since : now() };
     st.log({ event: "await", run: run.id, playbook: node.id, step: n });
     throw new Stop(`STOP. Step ${n} is a human gate: "${gateText(s)}"\nPresent what the user needs to decide, then ${askAtGate(n)}. Only the user can pass it (or run \`flow approve\` themselves).`, 3);
   }
@@ -164,10 +165,37 @@ export function cmdExit(g, state, st, [to], o) {
   Object.assign(run, enterPlaybook(g.nodes.get(to)));
 }
 
-export function cmdLog(st) {
+// How the rails have been working, for a consult on an installed skill: what they blocked, how long
+// gates waited, and how often the user took them off.
+function logSummary(events) {
+  const count = (ev) => events.filter((e) => e.event === ev).length;
+  const blocked = new Map();
+  for (const e of events.filter((x) => x.event === "block-tool")) {
+    const why = String(e.reason || "").split(/\. /)[0].slice(0, 160);
+    blocked.set(why, (blocked.get(why) || 0) + 1);
+  }
+  const waits = [];
+  for (const [i, e] of events.entries()) {
+    if (e.event !== "await") continue;
+    const end = events.slice(i + 1).find((x) => ["approve", "reject"].includes(x.event) && x.step === e.step);
+    if (end) waits.push((Date.parse(end.at) - Date.parse(e.at)) / 60000);
+  }
+  const median = waits.length ? waits.sort((a, b) => a - b)[Math.floor(waits.length / 2)] : null;
+  return [
+    `Since ${events[0]?.at || "-"}: ${count("start")} runs started, ${count("exit")} exits taken, ${count("abandon")} runs abandoned.`,
+    `Human gates: ${count("await")} asked, ${count("approve")} approved, ${count("reject")} rejected${median === null ? "" : `; median wait ${median.toFixed(1)} min`}.`,
+    `Suspensions: ${count("suspend")} (${count("request")} asked by the agent, ${count("reject-request")} declined); stops bounced: ${count("block-stop")}.`,
+    `Tool calls blocked: ${count("block-tool")}${blocked.size ? ", by reason:" : "."}`,
+    ...[...blocked].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([why, n]) => `  ${n}× ${why}`),
+  ].join("\n");
+}
+
+export function cmdLog(st, o = {}) {
   const file = path.join(st.dir, "log.jsonl");
   if (!fs.existsSync(file)) return "(no events yet)";
-  return fs.readFileSync(file, "utf8").trim().split("\n").slice(-40).map((l) => {
+  const lines = fs.readFileSync(file, "utf8").trim().split("\n");
+  if (o.summary) return logSummary(lines.map((l) => { try { return JSON.parse(l); } catch { return {}; } }));
+  return lines.slice(-40).map((l) => {
     const e = JSON.parse(l);
     const { at, event, ...rest } = e;
     return `${at}  ${event.padEnd(8)} ${Object.entries(rest).map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`).join(" ")}`;

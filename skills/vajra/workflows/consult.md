@@ -1,6 +1,6 @@
 # Consult: grill the plan before building it
 
-A consulting session that questions the user hard to find the workflow they actually need, not the one they first described. Used as a step inside [generate.md](generate.md) and [evolve.md](evolve.md), or on its own when the user wants advice before generating anything ("what workflow do I need for…?").
+A consulting session that questions the user hard to find the workflow they actually need, not the one they first described. Used as a step inside [generate.md](generate.md) and [evolve.md](evolve.md), or on its own when the user wants advice before generating anything ("what workflow do I need for…?"). For a skill already in use, start from its run log (`flow log --summary`) rather than from guesses; changing its enforcement is [evolve.md](evolve.md#change-the-enforcement-in-use).
 
 The point is optimality: every playbook, gate, facet and rail in the final skill should survive a direct challenge. Process that cannot justify itself gets cut; risks the user did not mention get surfaced.
 
@@ -65,6 +65,9 @@ Pick the ones that apply; skip the rest.
 - "Is there a simulator, emulator or replay cheaper than the real thing?"
 - "What lead times exist outside the code (hardware, data collection, approvals, store review)?"
 - "What does the smallest convincing evidence look like in this domain?"
+
+**Enforcement** (always ask once, as a choice pre-set to `none` unless the risk answers call for more; see [composition.md](../references/composition.md#6-lay-the-rails))
+- "Should the agent just follow the graph, or should hooks also stop it: before irreversible commands, outside the playbook's paths, or whenever no playbook is active?" Say what each level would block in this project.
 
 **Fit**
 - "Which part of your current workflow do you skip most often, and why?"

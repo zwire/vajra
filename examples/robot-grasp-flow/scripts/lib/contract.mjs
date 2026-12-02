@@ -31,7 +31,9 @@ export const FACETS = [
   "measured-outcome", "perceptual-output", "data-dependence", "stand-in-ladder", "physical-world",
   "shared-contracts", "data-mutation", "external-release", "resource-budgets", "reproducibility",
 ];
-export const RAILS = ["advisory", "standard", "strict"];
+// `none` (the default for a new skill) is the graph only: no hooks, nothing blocked. The others add
+// hooks, as much as the user chose when the skill was made.
+export const RAILS = ["none", "advisory", "standard", "strict"];
 
 // Profile axes stored in profile.md frontmatter. Free-form axes (domains) are checked for shape only.
 export const PROFILE_AXES = {

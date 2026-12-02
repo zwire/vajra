@@ -18,7 +18,7 @@ export function execute(cmd, pos, o, root) {
   const g = loadGraph(root);
   try {
     if (cmd === "install") return { code: 0, text: install(root, o) };
-    if (cmd === "log") return { code: 0, text: cmdLog(st) };
+    if (cmd === "log") return { code: 0, text: cmdLog(st, o) };
     if (cmd === "status") return { code: 0, text: o.json ? JSON.stringify({ skill: skillName, ok: g.ok, errors: g.errors, ...state }, null, 2) : statusText(g, state, root) };
     if (!g.ok) refuse(`the workflow graph is invalid; fix it before running:\n${g.errors.join("\n")}`);
     let extra = "";
