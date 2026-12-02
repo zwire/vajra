@@ -72,7 +72,7 @@ function preToolUse(g, state, input, root, opts) {
   const rails = railsLevel(g);
   if (state.suspended || (g.ok && rails === "advisory")) return null;
   const act = toolAction(input, opts);
-  const cwd = input.cwd || root;
+  const cwd = act.cwd ? path.resolve(input.cwd || root, act.cwd) : input.cwd || root;
   const own = railsCheck(act, g, root, cwd, !!(state.request || state.run?.awaiting));
   if (own || !g.ok) return own;
   const run = state.run;
@@ -163,7 +163,7 @@ export function runHook(event, input, root, opts = {}) {
     if (ask?.save) st.save(state);
     const reason = ask?.deny || preToolUse(g, state, input, root, opts);
     if (!reason) return null;
-    st.log({ event: "block-tool", tool: input.tool_name, reason });
+    st.log({ event: "block-tool", tool: input.tool_name ?? input.toolName ?? input.toolCall?.name, reason });
     return { deny: `${reason} ${WAY_OUT(root)}` };
   }
   // The user's picks in a choice dialog, which flow.mjs keeps like their messages.

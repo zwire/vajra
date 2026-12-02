@@ -5,8 +5,8 @@
 // keeps the run state (a checkpoint: which playbook owns the request, which steps are done),
 // refuses every move the graph does not allow, runs each playbook's checks before its exits open,
 // and interrupts at every [human-gate] until the human resumes it. The agent drives it as a CLI (no
-// context cost until used), and lifecycle hooks in Claude Code, Codex and GitHub Copilot (JSON on
-// stdin, a JSON deny blocks) enforce it whether or not the agent cooperates.
+// context cost until used), and lifecycle hooks in Claude Code, Codex, GitHub Copilot and
+// Antigravity (JSON on stdin, a JSON deny blocks) enforce it whether or not the agent cooperates.
 // An MCP server is available as an opt-in for clients that support MCP elicitation.
 //
 // Agent commands:
@@ -30,9 +30,9 @@
 //   flow reject --reason <text>                   refuse it
 //   flow suspend                                  turn the hooks off until flow unsuspend
 // Integration:
-//   flow hook <session-start|user-prompt|pre-tool-use|post-tool-use|stop> [--agent claude|codex|copilot]
+//   flow hook <session-start|user-prompt|pre-tool-use|post-tool-use|stop> [--agent claude|codex|copilot|antigravity]
 //                                                 lifecycle hook (JSON on stdin)
-//   flow install --harness <claude|codex|copilot>[,...]
+//   flow install --harness <claude|codex|copilot|antigravity>[,...]
 //                [--scope project|local] [--mcp] [--dry-run]
 //                                                 hooks, plus a .flow/<skill>/project.md skeleton
 //                                                 for the skill's bindings when there is none
@@ -218,7 +218,12 @@ export const suspension = {
 
 // ---------- hook answers, in the fields each agent reads ----------
 
-function context(eventName, text, format) {
+function context(eventName, text, format, hook) {
+  // Antigravity: the run state is a system message at session start, and a message for the next
+  // step only on the prompt hook (PreInvocation), which runs before every model step.
+  if (format === "antigravity") {
+    return JSON.stringify({ injectSteps: [hook === "session-start" ? { systemMessage: { systemMessage: text } } : { ephemeralMessage: text }] });
+  }
   // hookSpecificOutput.additionalContext is understood by the agents that inject hook context.
   // Copilot CLI reads only a top-level additionalContext; VS Code reads hookSpecificOutput.
   const out = { hookSpecificOutput: { hookEventName: eventName, additionalContext: text } };
@@ -227,16 +232,27 @@ function context(eventName, text, format) {
 
 // A deny in JSON on stdout (exit 0) is read alike by Claude Code, Codex, Copilot and VS Code, and,
 // unlike exit code 2, survives PowerShell, which reports any failed native command as exit 1.
-function blockTool(reason) {
+function blockTool(reason, format) {
+  if (format === "antigravity") {
+    console.log(JSON.stringify({ decision: "deny", reason: `${tag} Blocked: ${reason}` }));
+    return 0;
+  }
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `${tag} Blocked: ${reason}` } }));
   return 0;
 }
 
-function answer(v, format) {
+// Antigravity needs a decision on every tool call. "allow" only hands the call on to the next hook
+// and the user's own permission settings; it approves nothing.
+function allowTool(format) {
+  if (format === "antigravity") console.log(JSON.stringify({ decision: "allow" }));
+  return 0;
+}
+
+function answer(v, format, hook) {
   if (!v) return 0;
-  if (v.deny) return blockTool(v.deny);
-  if (v.block) console.log(JSON.stringify({ decision: "block", reason: `${tag} ${v.block}` }));
-  else if (v.context !== undefined) console.log(context(v.event, v.context, format));
+  if (v.deny) return blockTool(v.deny, format);
+  if (v.block) console.log(JSON.stringify(format === "antigravity" ? { decision: "continue", reason: `${tag} ${v.block}` } : { decision: "block", reason: `${tag} ${v.block}` }));
+  else if (v.context !== undefined) console.log(context(v.event, v.context, format, hook));
   else if (v.unknown !== undefined) console.error(`unknown hook event "${v.unknown}"`);
   return 0;
 }
@@ -244,8 +260,9 @@ function answer(v, format) {
 // A hook that crashed (on a payload it does not understand, or with a broken runtime) must not stop
 // all work, nor let the rails be changed. It blocks only calls whose text names the workflow's own
 // files or the hook settings, which a plain search finds without understanding the call.
-const NAMES_RAILS = /\.flow\b|(?:(?<![\w-])|scripts)flow\.mjs|\.claude[\\/]|\.codex[\\/]|\.github[\\/](hooks|copilot)|\.vscode[\\/]settings|disableAllHooks|useHooks/i;
-const METADATA = /^(session|transcript|cwd|permission|hook_?event|timestamp|model|turn)/i;
+// `.agents/` also holds skills, so only Antigravity's hook file there names the rails.
+const NAMES_RAILS = /\.flow\b|(?:(?<![\w-])|scripts)flow\.mjs|\.claude[\\/]|\.codex[\\/]|\.agents[\\/]hooks\.json|\.gemini[\\/]config[\\/]hooks\.json|\.github[\\/](hooks|copilot)|\.vscode[\\/]settings|disableAllHooks|useHooks/i;
+const METADATA = /^(session|transcript|cwd|permission|hook_?event|timestamp|model|turn|lastUserInput|conversationId|workspacePaths|artifactDirectoryPath)/i;
 const NAMES_PROMPT = /\b(claude|codex|copilot)\b|"prompt"\s*:/i;
 // The one call that names flow.mjs and still goes through: asking to suspend the rails (or turning
 // them back on), written plainly, so the agent can ask the user to let it repair the skill.
@@ -257,24 +274,35 @@ function degradedHook(event, e, input, raw, root, format) {
   const state = loadState(root);
   const suspended = state.suspended === true;
   if (event === "pre-tool-use") {
+    const allow = () => allowTool(format);
     const ti = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : null;
-    const asks = typeof ti?.command === "string" && ASK_TO_REPAIR.test(ti.command);
+    const tc = input.toolCall?.args && typeof input.toolCall.args === "object" ? input.toolCall.args : null;
+    const cmd = (typeof ti?.command === "string" ? ti.command : "") || (typeof tc?.CommandLine === "string" ? tc.CommandLine : "") || (typeof input.command === "string" ? input.command : "");
+    const asks = typeof cmd === "string" && ASK_TO_REPAIR.test(cmd);
     // What the call does, without the payload's metadata: Claude Code's transcript_path lies under
     // ~/.claude/, which would make every call look like it names the rails.
     const call = Object.fromEntries(Object.entries(input).filter(([k]) => !METADATA.test(k)));
-    const text = Object.keys(input).length ? JSON.stringify(asks ? { ...call, tool_input: { ...ti, command: "" } } : call) : raw;
+    const cleanCall = asks
+      ? {
+          ...call,
+          ...(ti ? { tool_input: { ...ti, command: "" } } : {}),
+          ...(input.toolCall ? { toolCall: { ...input.toolCall, args: { ...tc, CommandLine: "" } } } : {}),
+          ...(typeof input.command === "string" ? { command: "" } : {}),
+        }
+      : call;
+    const text = Object.keys(input).length ? JSON.stringify(cleanCall) : raw;
     const t = text.replace(/\\\\/g, "/");
     const rel = relPath(root, skillDir);
-    if (suspended) return 0;
-    if (NAMES_RAILS.test(t) || (rel && t.includes(rel))) return blockTool(`the rails could not read this call (${e.message}), and it names the workflow's own files. Stop and ask the user.`);
+    if (suspended) return allow();
+    if (NAMES_RAILS.test(t) || (rel && t.includes(rel))) return blockTool(`the rails could not read this call (${e.message}), and it names the workflow's own files. Stop and ask the user.`, format);
     // While a question waits, a prompt for another agent session, or one scheduled or sent, would
     // arrive as a message from the user and could answer in their place.
-    if ((state.request || state.run?.awaiting) && NAMES_PROMPT.test(t)) return blockTool(`the rails could not read this call (${e.message}), and it may hand an agent a prompt that answers in the user's place. Stop and ask the user.`);
-    return 0;
+    if ((state.request || state.run?.awaiting) && NAMES_PROMPT.test(t)) return blockTool(`the rails could not read this call (${e.message}), and it may hand an agent a prompt that answers in the user's place. Stop and ask the user.`, format);
+    return allow();
   }
   if ((event === "session-start" || event === "user-prompt") && !suspended) {
     const degraded = `${tag} The rails are degraded (${e.message}): only calls that name the workflow's own files are blocked. Tell the user, who can copy the runtime from vajra again. To repair it yourself, ${state.request ? `your request to suspend the rails waits for the user: once they have answered, record what they meant with \`${flowRel(root)} answer suspend\` or \`${flowRel(root)} answer decline\`, without asking again` : `run \`${flowRel(root)} request suspend --reason "<what you will repair>"\` and ask the user whether to suspend the rails for it`}.`;
-    console.log(context(event === "user-prompt" ? "UserPromptSubmit" : "SessionStart", degraded, format));
+    console.log(context(event === "user-prompt" ? "UserPromptSubmit" : "SessionStart", degraded, format, event));
   }
   return 0;
 }
@@ -303,13 +331,16 @@ export function main(argv) {
   if (cmd === "hook") {
     const { o } = parseArgs(rest.slice(1));
     const agent = o.agent || (o.format === "copilot" ? "copilot" : undefined); // --format copilot: hooks installed before --agent
-    let format = agent === "copilot" ? "copilot" : undefined;
+    let format = agent === "copilot" ? "copilot" : agent === "antigravity" ? "antigravity" : undefined;
     let raw = "";
     try { raw = fs.readFileSync(0, "utf8"); } catch {}
     let input = {};
     try { input = JSON.parse(raw || "{}"); } catch {}
     if (!input || typeof input !== "object") input = {};
-    const root = findRoot(typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
+    if (!format && input.conversationId && input.workspacePaths) format = "antigravity";
+    // Antigravity sends no cwd, only the workspace folders.
+    const where = [input.cwd, Array.isArray(input.workspacePaths) ? input.workspacePaths[0] : null].find((x) => typeof x === "string" && x);
+    const root = findRoot(where || process.cwd());
     // Copilot CLI (and VS Code with chat.useClaudeHooks) also runs the hooks in .claude/settings*.json.
     // Claude Code always sets CLAUDE_PROJECT_DIR and sends no timestamp; Copilot and VS Code do the
     // opposite. A Claude hook run that way answers in Copilot's fields, and steps aside when this
@@ -324,8 +355,15 @@ export function main(argv) {
       }
     }
     // The user's own message is kept before anything else, so it is there with lib/ broken.
+    // Antigravity runs this hook (PreInvocation) before every model step, each time with the last
+    // thing the user sent, which may predate the question. So it counts only on the first step of
+    // a turn, and only when it is not what this turn already kept.
     if (rest[0] === "user-prompt") {
-      try { hear(root, [String(input.prompt ?? input.user_prompt ?? input.message ?? "")]); } catch {}
+      try {
+        const text = String(input.prompt ?? input.user_prompt ?? input.message ?? input.lastUserInput ?? "");
+        const again = format === "antigravity" && (typeof input.invocationNum === "number" && input.invocationNum > 0 || loadState(root).turn?.text === text.slice(0, 20000));
+        if (!again) hear(root, [text]);
+      } catch {}
     }
     if (rest[0] === "stop") { try { endTurn(root); } catch {} }
     try {
@@ -333,7 +371,8 @@ export function main(argv) {
       // Only Claude Code itself runs Bash in a POSIX shell on Windows; see lib/tools.mjs.
       const v = lib.runHook(rest[0], input, root, { bashIsPosix: agent === "claude" && format !== "copilot" });
       if (v?.heard) { hear(root, v.heard); return 0; }
-      return answer(v, format);
+      if (rest[0] === "pre-tool-use" && !v?.deny) return allowTool(format);
+      return answer(v, format, rest[0]);
     } catch (e) {
       return degradedHook(rest[0], e, input, raw, root, format);
     }
