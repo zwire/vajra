@@ -1,5 +1,7 @@
-// Choice dialogs the agent shows the user while a question waits for them (Claude Code's
-// AskUserQuestion, and Copilot's ask_user, which its hooks report under that name): the user's pick is kept like a message they sent, so the agent can record it
+// Choice dialogs the agent shows the user while a question waits for them: Claude Code's
+// AskUserQuestion, Copilot's ask_user (which its hooks report under that name) and Codex's
+// request_user_input. A dialog is known by its shape, not its name: a question with options or
+// choices to pick from, alone or in a list of questions. The user's pick is kept like a message they sent, so the agent can record it
 // with `flow answer`. The agent writes the question, but only the dialog fills in the answer, so:
 //   - a dialog that already carries answers is refused while a question waits;
 //   - a pick is kept only for the one call the pre-tool hook saw without answers (matched by its
@@ -10,7 +12,15 @@
 
 import { toolInput } from "./tools.mjs";
 
-const isAsk = (input) => String(input.tool_name || input.toolName || "").toLowerCase() === "askuserquestion";
+const asks = (q) => !!q && typeof q === "object" && typeof q.question === "string" && (Array.isArray(q.options) || Array.isArray(q.choices));
+const isAsk = (input) => {
+  const ti = toolInput(input);
+  return asks(ti) || (Array.isArray(ti.questions) && ti.questions.length > 0 && ti.questions.every(asks));
+};
+// Every string under a value: Claude Code answers { question: label }, Codex { id: { answers: [label] } }.
+const strings = (v, key = "") => (typeof v === "string" ? (v.trim() ? [key ? `${key}: ${v.trim()}` : v.trim()] : [])
+  : Array.isArray(v) ? v.flatMap((x) => strings(x, key))
+  : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => strings(x, k === "answers" ? key : k)) : []);
 const callId = (input) => input.tool_use_id || input.toolUseId || null;
 const waiting = (state) => !state.suspended && !!(state.request || state.run?.awaiting);
 
@@ -37,6 +47,5 @@ export function afterAsk(input, state) {
   // Copilot reports the user's answer as the text the tool gives the model.
   const text = res.text_result_for_llm ?? res.textResultForLlm;
   if (!res.answers && typeof text === "string" && /^success$/i.test(String(res.result_type ?? res.resultType ?? "success"))) return text.trim() ? [text.trim()] : [];
-  const answers = res.answers && typeof res.answers === "object" ? res.answers : {};
-  return Object.entries(answers).filter(([, a]) => typeof a === "string" && a.trim()).map(([q, a]) => `${q}: ${a}`);
+  return res.answers && typeof res.answers === "object" ? strings(res.answers) : [];
 }

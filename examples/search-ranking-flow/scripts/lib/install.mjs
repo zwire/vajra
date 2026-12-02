@@ -32,6 +32,8 @@ const HARNESSES = {
     hooks: () => ".codex/hooks.json",
     fromRoot: true,
     entry: (command) => ({ hooks: [{ type: "command", command }] }),
+    // Codex's choice dialog; its PostToolUse also runs for local function tools.
+    extra: { "post-tool-use": ["PostToolUse", "^request_user_input$"] },
     mcp: { file: ".codex/config.toml", format: "toml" },
     note: "Codex runs project hooks once the project is trusted and you have reviewed the hooks with /hooks.",
   },

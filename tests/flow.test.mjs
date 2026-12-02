@@ -725,7 +725,7 @@ test("install writes hooks for each agent, and MCP only on request, idempotently
   assert.deepEqual(claude.permissions, { allow: ["Bash(ls)"] });
   for (const ev of ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"]) assert.equal(claude.hooks[ev].length, 1, ev);
   assert.equal(claude.hooks.PostToolUse[0].matcher, "AskUserQuestion", "only the choice dialog runs the post-tool hook");
-  assert.equal(json(".codex/hooks.json").hooks.PostToolUse, undefined);
+  assert.equal(json(".codex/hooks.json").hooks.PostToolUse[0].matcher, "^request_user_input$", "Codex's choice dialog runs the post-tool hook");
   const launch = (agent) => `node "$(node -p "process.env.CLAUDE_PROJECT_DIR||(require('child_process').spawnSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).stdout||'').trim()||'.'")/.claude/skills/demo-flow/scripts/flow.mjs" hook pre-tool-use --agent ${agent}`;
   assert.deepEqual(claude.hooks.PreToolUse[0], { hooks: [{ type: "command", command: launch("claude") }] });
   assert.equal(json(".codex/hooks.json").hooks.PreToolUse.length, 1);
@@ -1452,4 +1452,23 @@ test("the log sums up how the rails have been working, for a consult on an insta
   assert.match(s, /1 runs started/);
   assert.match(s, /Human gates: 1 asked, 1 approved, 0 rejected; median wait/);
   assert.match(s, /Tool calls blocked: 1, by reason:\n  1× `npm run deploy` is irreversible/);
+});
+
+test("a pick in Codex's request_user_input dialog counts, known by its shape", () => {
+  const p = project();
+  toGate(p);
+  const tool_input = { questions: [{ id: "gate", header: "Gate", question: "May step 2 (deploy) pass?", options: [{ label: "Approve", description: "deploy" }, { label: "Reject", description: "stop" }] }] };
+  const call = (event, extra) => p.hook(event, { hook_event_name: event === "pre-tool-use" ? "PreToolUse" : "PostToolUse", tool_name: "request_user_input", tool_use_id: "c1", tool_input, ...extra });
+  // A dialog that fills in its own answer is refused, as with any agent.
+  assert.equal(p.hook("pre-tool-use", { tool_name: "request_user_input", tool_use_id: "c0", tool_input: { ...tool_input, answers: { gate: { answers: ["Approve"] } } } }).status, 2);
+  assert.equal(call("pre-tool-use").status, 0);
+  call("post-tool-use", { tool_response: JSON.stringify({ answers: { gate: { answers: ["Approve"] } } }) });
+  assert.match(p.cli("answer", "approve").stdout, /approved step 2/);
+  assert.match(fs.readFileSync(path.join(p.proj, ".flow", "demo-flow", "log.jsonl"), "utf8"), /"heard":"gate: Approve"/);
+  // A dismissed dialog is no pick.
+  const q = project();
+  toGate(q);
+  q.hook("pre-tool-use", { tool_name: "request_user_input", tool_use_id: "c2", tool_input });
+  q.hook("post-tool-use", { tool_name: "request_user_input", tool_use_id: "c2", tool_input, tool_response: JSON.stringify({ answers: {} }) });
+  assert.equal(q.cli("answer", "approve").status, 1);
 });
