@@ -1,6 +1,6 @@
 # Consult: grill the plan before building it
 
-A consulting session that questions the user hard to find the workflow they actually need, not the one they first described. Used as a step inside [generate.md](generate.md) and [evolve.md](evolve.md), or on its own when the user wants advice before generating anything ("what workflow do I need for…?").
+A consulting session that questions the user hard to find the workflow they actually need, not the one they first described. Used as a step inside [generate.md](generate.md) and [evolve.md](evolve.md), or on its own when the user wants advice before generating anything ("what workflow do I need for…?"). For a skill already in use, start from its run log (`flow log --summary`) rather than from guesses; changing its enforcement is [evolve.md](evolve.md#change-the-enforcement-in-use).
 
 The point is optimality: every playbook, gate, facet and rail in the final skill should survive a direct challenge. Process that cannot justify itself gets cut; risks the user did not mention get surfaced.
 

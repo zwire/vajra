@@ -67,10 +67,10 @@ export function install(root, o) {
   // This skill's hook commands in any form an earlier install wrote; they are replaced, not added to.
   const ours = (c) => typeof c === "string" && /flow\.mjs["']?\s+hook\s/.test(c) && (c.includes(rel) || c.includes(script));
 
-  // A graph-only skill has nothing for hooks to enforce; only its project file is written.
+  // Install follows the level the user chose, so it is also how the level changes in use: a
+  // graph-only skill (`rails: none`) gets its hooks removed, and only its project file is written.
   const graphOnly = (() => { const g = loadGraph(root); return g.ok && (g.profile.rails || "standard") === "none"; })();
-  if (graphOnly) report.push(`${skillName} has \`rails: none\` (the graph only), so no hooks are installed. To add enforcement, agree a rails level with the user and set it in the skill's profile.md (vajra's Evolve mode), then install again.`);
-  for (const name of graphOnly ? [] : names) {
+  for (const name of names) {
     const h = HARNESSES[name];
     const target = !inRoot ? JSON.stringify(script) : h.fromRoot ? `"${ROOT}/${rel}"` : JSON.stringify(rel);
     const file = h.hooks(scope);
@@ -84,9 +84,19 @@ export function install(root, o) {
       const list = (events[native] || [])
         .map((x) => (x.hooks ? { ...x, hooks: x.hooks.filter((y) => !ours(y.command)) } : x))
         .filter((x) => !ours(x.command) && !(x.hooks && !x.hooks.length));
-      list.push(entry);
-      events[native] = list;
-      if (!before.includes(JSON.stringify(entry))) changed.push(native);
+      if (!graphOnly) list.push(entry);
+      if (list.length) events[native] = list; else delete events[native];
+      if (graphOnly ? before !== JSON.stringify(list) : !before.includes(JSON.stringify(entry))) changed.push(native);
+    }
+    if (graphOnly) {
+      // Leave no file behind that this install would have made and that now holds nothing.
+      if (!fs.existsSync(path.join(root, file)) && !writes.has(file)) { report.push(`${name}: no hooks (rails: none)`); continue; }
+      if (!Object.keys(events).length) delete cfg.hooks;
+      // A file that held only this skill's hooks (Copilot's own) goes with them.
+      const empty = Object.keys(cfg).every((k) => k === "version");
+      writes.set(file, empty ? null : cfg);
+      report.push(`${name}: ${changed.length ? `hooks ${changed.join(", ")} removed from ${file}` : "no hooks"}${empty ? `, ${file} deleted` : ""} (rails: none, the graph only)`);
+      continue;
     }
     writes.set(file, cfg);
     report.push(`${name}: ${changed.length ? `hooks ${changed.join(", ")} written` : "hooks already present"} in ${file}${h.note ? ` (${h.note})` : ""}`);
@@ -134,6 +144,7 @@ export function install(root, o) {
 
   const out = [];
   for (const [file, content] of writes) {
+    if (content === null) { if (o["dry-run"]) out.push(`--- ${file}\n(deleted)`); else fs.rmSync(path.join(root, file), { force: true }); continue; }
     const text = typeof content === "string" ? content : JSON.stringify(content, null, 2) + "\n";
     if (o["dry-run"]) out.push(`--- ${file}\n${text}`);
     else { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); }

@@ -1406,7 +1406,7 @@ test("with the runtime broken, the agent can still write to the user while a que
 
 test("a graph-only skill (rails: none) installs no hooks and blocks nothing", () => {
   const p = project({ rails: "none" });
-  assert.match(p.cli("install", "--harness", "claude").stdout, /rails: none.*no hooks are installed/);
+  assert.match(p.cli("install", "--harness", "claude").stdout, /claude: no hooks \(rails: none\)/);
   assert.equal(fs.existsSync(path.join(p.proj, ".claude", "settings.json")), false);
   // Hooks installed earlier do nothing.
   assert.equal(p.bash("npm run deploy").status, 0);
@@ -1418,4 +1418,38 @@ test("a graph-only skill (rails: none) installs no hooks and blocks nothing", ()
   // The validator asks to confirm that nothing guards the irreversible steps.
   const v = spawnSync(process.execPath, [path.join(scripts, "validate.mjs"), p.skill], { encoding: "utf8" });
   assert.match(v.stdout + v.stderr, /rails: none, so nothing blocks the \[irreversible\] steps of 1 playbook/);
+});
+
+test("the rails level changes while the skill is in use: install adds or removes the hooks to match", () => {
+  const p = project();
+  const settings = path.join(p.proj, ".claude", "settings.json");
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  fs.writeFileSync(settings, JSON.stringify({ permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "echo other" }] }] } }));
+  p.cli("install", "--harness", "claude,codex,copilot");
+  assert.ok(fs.existsSync(path.join(p.proj, ".github", "hooks", "demo-flow.json")));
+  // The user chose the graph only: the level drops to none and install takes the hooks out.
+  const profile = path.join(p.skill, "profile.md");
+  fs.writeFileSync(profile, fs.readFileSync(profile, "utf8").replace("rails: standard", "rails: none"));
+  const r = p.cli("install", "--harness", "claude,codex,copilot");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /removed from \.claude\/settings\.json/);
+  const claude = JSON.parse(fs.readFileSync(settings, "utf8"));
+  assert.deepEqual(claude, { permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "echo other" }] }] } }, "everything else stays");
+  assert.equal(fs.existsSync(path.join(p.proj, ".codex", "hooks.json")), false, "a hooks file left empty goes");
+  assert.equal(fs.existsSync(path.join(p.proj, ".github", "hooks", "demo-flow.json")), false, "Copilot's own file goes");
+  // And back up again.
+  fs.writeFileSync(profile, fs.readFileSync(profile, "utf8").replace("rails: none", "rails: standard"));
+  p.cli("install", "--harness", "claude");
+  assert.equal(JSON.parse(fs.readFileSync(settings, "utf8")).hooks.PreToolUse.length, 1);
+});
+
+test("the log sums up how the rails have been working, for a consult on an installed skill", () => {
+  const p = project();
+  p.bash("npm run deploy");
+  toGate(p);
+  p.answer("approve", "ok");
+  const s = p.cli("log", "--summary").stdout;
+  assert.match(s, /1 runs started/);
+  assert.match(s, /Human gates: 1 asked, 1 approved, 0 rejected; median wait/);
+  assert.match(s, /Tool calls blocked: 1, by reason:\n  1× `npm run deploy` is irreversible/);
 });

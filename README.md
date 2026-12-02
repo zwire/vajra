@@ -100,7 +100,7 @@ vajra runs **only when you invoke it**. What you ask for picks the mode:
 |---|---|---|
 | **Generate** | "Make me a workflow: …" | Infers your style profile and domain model, grills you, composes the graph and rails, writes and validates the skill, dry-runs it on the runtime, and installs the hooks for your agents once you say yes |
 | **Consult** | "What workflow do I need for …? Don't generate yet." | Runs only the grilling session and recommends a workflow |
-| **Evolve** | "We keep skipping the review; update your-flow." | Applies the smallest change to a generated skill after a retro, a phase shift, or a change in risk or domain |
+| **Evolve** | "We keep skipping the review; update your-flow." / "The hooks get in the way; review what your-flow enforces." | Applies the smallest change to a generated skill after a retro, a phase shift, or a change in risk or domain. Enforcement can be raised, lowered or removed at any time, from what the run log shows the rails did |
 | **Inspect** | "Show me your-flow's graph and what it enforces." | Explains, renders or audits a generated skill and its rails |
 
 ## Why

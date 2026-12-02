@@ -16,7 +16,7 @@
 //   flow finish --evidence "<what proves Done when>"
 //   flow exit <to> --because "<why its condition holds>"
 //   flow pause --note "<handoff>"  |  flow resume
-//   flow log
+//   flow log [--summary]                         the last events, or how the rails have been working
 //   flow request suspend --reason "<what you need to change>"   ask the user to suspend the rails
 //   flow request cancel                                         withdraw that request
 //   flow unsuspend                                              turn the rails back on

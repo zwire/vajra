@@ -32,7 +32,7 @@ The output is **a graph first**; rails are opt-in. By default the generated skil
 |---|---|---|
 | Create a new workflow skill | Generate | [workflows/generate.md](workflows/generate.md) |
 | Get advice on what workflow is needed, without generating yet | Consult | [workflows/consult.md](workflows/consult.md) |
-| Change an existing generated skill (retro findings, new phase, too heavy or too light) | Evolve | [workflows/evolve.md](workflows/evolve.md) |
+| Change an existing generated skill (retro findings, new phase, too heavy or too light, more or less enforcement) | Evolve | [workflows/evolve.md](workflows/evolve.md) |
 | Explain, visualize or check an existing generated skill | Inspect | [workflows/inspect.md](workflows/inspect.md) |
 | Bring generated skills up to date after vajra was updated | Update | [workflows/evolve.md](workflows/evolve.md#update-to-a-new-vajra) |
 
