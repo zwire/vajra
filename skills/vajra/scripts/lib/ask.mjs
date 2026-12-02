@@ -1,6 +1,6 @@
 // Choice dialogs the agent shows the user while a question waits for them: Claude Code's
-// AskUserQuestion, Copilot's ask_user (which its hooks report under that name) and Codex's
-// request_user_input. A dialog is known by its shape, not its name: a question with options or
+// AskUserQuestion, Copilot's ask_user (which its hooks report under that name), Codex's
+// request_user_input and Antigravity's ask_question. A dialog is known by its shape, not its name: a question with options or
 // choices to pick from, alone or in a list of questions. The user's pick is kept like a message they sent, so the agent can record it
 // with `flow answer`. The agent writes the question, but only the dialog fills in the answer, so:
 //   - a dialog that already carries answers is refused while a question waits;

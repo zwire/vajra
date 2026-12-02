@@ -17,7 +17,7 @@ If the user gave nothing beyond "make me one", ask a single open question: *"How
 
 Before asking anything, look at what already answers profile and domain questions:
 
-- Repository: languages, test setup, CI config, deploy config, `CONTRIBUTING.md`, PR templates, existing skills (`.agents/skills/`, `skills/`, or an agent's own skill directory), and which coding agents are configured (`.claude/`, `.codex/`, `.github/copilot-instructions.md` or `.github/hooks/`).
+- Repository: languages, test setup, CI config, deploy config, `CONTRIBUTING.md`, PR templates, existing skills (`.agents/skills/`, `skills/`, or an agent's own skill directory), and which coding agents are configured (`.claude/`, `.codex/`, `.github/copilot-instructions.md` or `.github/hooks/`, `.agents/hooks.json`).
 - Toolchain: VCS host, CI, test runner, linter, type checker, package manager, exact commands.
 - Domain signals: simulators, launch files, datasets and data directories, notebooks, benchmarks, golden files, device configs, migration tools, store or registry configs, the words in READMEs and issue titles.
 - Maturity signals: tests present or absent, release tags, monitoring config, number of contributors.
@@ -126,7 +126,7 @@ Check that the expected entry matches, the exits you need are open, human gates 
 
 With `rails: none`, install no hooks. Run `node <skill>/scripts/flow.mjs install --harness <agent>` only if the project file is missing (it writes the skeleton and no hooks), and tell the user that enforcement can be added later through Evolve.
 
-Otherwise, explain what the hooks will enforce at the chosen `rails` level and where enforcement ends (see [../references/rails.md](../references/rails.md)). Detect which of the supported agents (Claude Code, Codex, GitHub Copilot) the project uses from `.claude/`, `.codex/` and `.github/hooks/`. Then:
+Otherwise, explain what the hooks will enforce at the chosen `rails` level and where enforcement ends (see [../references/rails.md](../references/rails.md)). Detect which of the supported agents (Claude Code, Codex, GitHub Copilot, Antigravity) the project uses from `.claude/`, `.codex/`, `.github/hooks/` and `.agents/hooks.json`. Then:
 
 1. [human-gate] Ask the user whether to install the hooks, for which agents, and at which scope (shared project settings or personal settings).
 2. On yes, run `node <skill>/scripts/flow.mjs install --harness <agents> [--scope local]`. Show the files it changed.

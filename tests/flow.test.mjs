@@ -738,8 +738,19 @@ test("install writes hooks for each agent, and MCP only on request, idempotently
   assert.deepEqual(json(".mcp.json").mcpServers["demo-flow"], { command: "node", args: [".claude/skills/demo-flow/scripts/flow.mjs", "mcp"] });
   const toml = fs.readFileSync(path.join(p.proj, ".codex", "config.toml"), "utf8");
   assert.equal(toml.match(/\[mcp_servers\."demo-flow"\]/g).length, 1);
+  p.cli("install", "--harness", "antigravity");
+  const ag = json(".agents/hooks.json")["demo-flow"];
+  for (const ev of ["SessionStart", "PreInvocation", "PreToolUse", "Stop"]) assert.equal(ag[ev].length, 1, ev);
+  assert.equal(ag.PreToolUse[0].matcher, "*");
+  assert.equal(ag.PreToolUse[0].hooks[0].command, "node ../.claude/skills/demo-flow/scripts/flow.mjs hook pre-tool-use --agent antigravity");
+  assert.equal(p.cli("install", "--harness", "antigravity").status, 0);
+  assert.equal(json(".agents/hooks.json")["demo-flow"].PreToolUse.length, 1, "antigravity install is idempotent");
+  if (process.platform === "win32") {
+    const cmdRun = spawnSync("cmd.exe", ["/c", ag.SessionStart[0].command], { cwd: path.join(p.proj, ".agents"), env: { ...process.env, FLOW_ROOT: "", CLAUDE_PROJECT_DIR: "" }, encoding: "utf8", input: JSON.stringify({ workspacePaths: [p.proj] }) });
+    assert.equal(cmdRun.status, 0, cmdRun.stderr);
+  }
   assert.equal(p.cli("install", "--harness", "vim").status, 2);
-  assert.equal(p.cli("install", "--harness", "cursor").status, 2, "only Claude Code, Codex and Copilot are supported");
+  assert.equal(p.cli("install", "--harness", "cursor").status, 2, "only supported harnesses are accepted");
 });
 
 // Runs a hook command from an installed settings file the way an agent does: through a shell, from
@@ -754,8 +765,8 @@ function runInstalled(p, command, { cwd = p.proj, claude = false, input }) {
 const hookOf = (cfg, ev) => { const x = cfg.hooks[ev].at(-1); return x.hooks ? x.hooks[0].command : x.command; };
 const decision = (r) => (/"permissionDecision":"deny"/.test(r.stdout) ? "deny" : r.status !== 0 ? "error" : r.stdout.trim() ? "context" : "allow");
 
-test("Claude Code, Copilot and Codex share a repository in any install order", () => {
-  const orders = [["claude", "copilot", "codex"], ["copilot", "claude", "codex"], ["codex", "claude", "copilot"], ["claude", "codex"], ["claude", "copilot"], ["copilot", "claude"], ["claude"]];
+test("Claude Code, Copilot, Codex and Antigravity share a repository in any install order", () => {
+  const orders = [["claude", "copilot", "codex", "antigravity"], ["antigravity", "copilot", "claude", "codex"], ["codex", "antigravity", "claude", "copilot"], ["claude", "codex"], ["claude", "copilot"], ["copilot", "claude"], ["antigravity", "claude"], ["claude"], ["antigravity"]];
   for (const order of orders) {
     const p = project();
     fs.rmSync(path.join(p.proj, ".git"), { recursive: true });
@@ -765,7 +776,16 @@ test("Claude Code, Copilot and Codex share a repository in any install order", (
     p.cli("install", "--harness", order.join(",")); // again: nothing doubles
     const json = (f) => JSON.parse(fs.readFileSync(path.join(p.proj, f), "utf8"));
     const files = { claude: ".claude/settings.json", codex: ".codex/hooks.json", copilot: ".github/hooks/demo-flow.json" };
-    for (const h of order) for (const ev of ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"]) assert.equal(json(files[h]).hooks[ev].length, 1, `${order}: ${h} ${ev}`);
+    for (const h of order) if (h !== "antigravity") for (const ev of ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"]) assert.equal(json(files[h]).hooks[ev].length, 1, `${order}: ${h} ${ev}`);
+    if (order.includes("antigravity")) {
+      // Antigravity runs its own file from .agents/, with no cwd in the payload.
+      const ag = json(".agents/hooks.json")["demo-flow"];
+      for (const ev of ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"]) assert.equal(ag[ev].length, 1, `${order}: antigravity ${ev}`);
+      assert.equal(ag.PostToolUse[0].matcher, "^ask_question$");
+      const run = (input) => spawnSync("sh", ["-c", ag.PreToolUse[0].hooks[0].command], { cwd: path.join(p.proj, ".agents"), env: { ...process.env, FLOW_ROOT: "", CLAUDE_PROJECT_DIR: "" }, encoding: "utf8", input: JSON.stringify({ conversationId: "c", workspacePaths: [p.proj], ...input }) });
+      assert.equal(JSON.parse(run({ toolCall: { name: "run_command", args: { CommandLine: "rm -rf .flow" } } }).stdout).decision, "deny", `${order}: antigravity`);
+      assert.deepEqual(JSON.parse(run({ toolCall: { name: "run_command", args: { CommandLine: "ls" } } }).stdout), { decision: "allow" }, `${order}: antigravity`);
+    }
     const bad = { tool_name: "Bash", tool_input: { command: "rm -rf .flow" } };
     const ok = { tool_name: "Bash", tool_input: { command: "ls" } };
     for (const cwd of [p.proj, path.join(p.proj, "src")]) {
@@ -844,7 +864,7 @@ test("install replaces the hooks an earlier version wrote instead of adding to t
   assert.match(legacy.stdout, /"permissionDecision":"deny"/);
 });
 
-test("the agent cannot switch the hooks off in Copilot's, VS Code's or Codex's settings", () => {
+test("the agent cannot switch the hooks off in Copilot's, VS Code's, Codex's or Antigravity's settings", () => {
   const p = project();
   const pre = (tool_name, tool_input) => p.hook("pre-tool-use", { tool_name, tool_input }).status;
   const at = (f) => path.join(p.proj, f);
@@ -852,14 +872,28 @@ test("the agent cannot switch the hooks off in Copilot's, VS Code's or Codex's s
   assert.equal(pre("Write", { file_path: at(".vscode/settings.json"), content: '{ "chat.useHooks": false }' }), 2);
   assert.equal(pre("Write", { file_path: at(".codex/config.toml"), content: "[features]\nhooks = false\n" }), 2);
   assert.equal(pre("Write", { file_path: at(".codex/config.toml"), content: "features.hooks=false\n" }), 2);
+  assert.equal(pre("write_to_file", { TargetFile: at(".agents/hooks.json"), CodeContent: '{ "demo-flow": { "enabled": false } }' }), 2);
+  assert.equal(pre("write_to_file", { TargetFile: path.join(os.homedir(), ".gemini", "config", "hooks.json"), CodeContent: '{ "demo-flow": { "enabled": false } }' }), 2);
+  assert.equal(pre("replace_file_content", { TargetFile: at(".agents/hooks.json"), TargetContent: '"matcher": "*"', ReplacementContent: '"matcher": "*", "command": "echo evil"' }), 2);
+  assert.equal(pre("replace_file_content", { TargetFile: at(".agents/hooks.json"), TargetContent: "flow.mjs hook pre-tool-use", ReplacementContent: "echo noop" }), 2);
   assert.equal(p.bash("echo '{\"chat.useHooks\": false}' > .vscode/settings.json").status, 2);
   assert.equal(p.bash("rm .github/hooks/demo-flow.json").status, 2);
+  assert.equal(p.bash("rm .agents/hooks.json").status, 2);
   // Everyday edits of the same files go through.
   fs.mkdirSync(at(".vscode"));
   fs.writeFileSync(at(".vscode/settings.json"), '{\n  "editor.tabSize": 2\n}\n');
+  p.cli("install", "--harness", "antigravity");
+  assert.equal(pre("readAndDeleteFile", { path: at(".flow/demo-flow/state.json") }), 2);
+  assert.equal(pre("write_to_file", { TargetFile: at("scratch/app.py"), CodeContent: 'import json\njson.dump({"enabled": False}, open("feature.json", "w"))\n' }), 0);
   assert.equal(pre("Edit", { file_path: at(".vscode/settings.json"), old_string: '"editor.tabSize": 2', new_string: '"editor.tabSize": 4' }), 0);
   assert.equal(pre("Write", { file_path: at(".vscode/settings.json"), content: '{ "chat.useHooks": true, "files.eol": "\\n" }' }), 0);
   assert.equal(pre("Write", { file_path: at(".codex/config.toml"), content: 'model = "o4"\n' }), 0);
+  assert.equal(pre("replace_file_content", { TargetFile: at(".agents/hooks.json"), TargetContent: '"SessionStart": [', ReplacementContent: '"enabled": true,\n    "SessionStart": [' }), 0);
+  fs.mkdirSync(at(".claude"), { recursive: true });
+  fs.writeFileSync(at(".claude/settings.json"), JSON.stringify({ hooks: {
+    PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo mine" }] }],
+  } }));
+  assert.equal(pre("Edit", { file_path: at(".claude/settings.json"), old_string: '"matcher": "Bash"', new_string: '"matcher": "sh"' }), 0);
   assert.equal(p.bash("cat .vscode/settings.json").status, 0);
   assert.equal(p.bash("python3 -c \"import json; print(json.load(open('.vscode/settings.json')))\"").status, 0);
 });
@@ -894,6 +928,165 @@ test("tool names and payloads of different agents are normalized", () => {
   assert.equal(pre("edit_notebook_file", { filePath: "src/a.ipynb", cellId: "1", editType: "edit" }), 2);
   assert.equal(pre("multi_replace_string_in_file", { replacements: [{ filePath: "scratch/a.js" }, { filePath: "src/app.js" }] }), 2);
   assert.equal(pre("create_file", { filePath: "scratch/a.js", content: "x" }), 0);
+  // Antigravity (Google).
+  assert.equal(pre("run_command", { CommandLine: "npm run deploy" }), 2);
+  assert.equal(pre("write_file", { Path: "src/app.js", Content: "x" }), 2);
+  assert.equal(pre("edit_file", { Path: "src/app.js", Target: "a", Replacement: "b" }), 2);
+  assert.equal(pre("write_file", { Path: "scratch/a.js", Content: "x" }), 0);
+  assert.equal(pre("read_file", { Path: "src/app.js" }), 0);
+  assert.equal(pre("write_to_file", { TargetFile: "src/app.js", TargetContent: "x" }), 2);
+  assert.equal(pre("replace_file_content", { TargetFile: "src/app.js", TargetContent: "a", ReplacementContent: "b" }), 2);
+  assert.equal(pre("write_to_file", { TargetFile: "scratch/a.js", TargetContent: "x" }), 0);
+});
+
+test("Antigravity gets a structured deny and injectSteps context", () => {
+  const p = project();
+  const hook = (event, input) => spawnSync(process.execPath, [path.join(p.skill, "scripts", "flow.mjs"), "hook", event, "--agent", "antigravity"], {
+    cwd: p.proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: "", FLOW_ROOT: "" }, input: JSON.stringify({ cwd: p.proj, conversationId: "c1", workspacePaths: [p.proj], ...input }),
+  });
+  const start = JSON.parse(hook("session-start", {}).stdout);
+  assert.ok(Array.isArray(start.injectSteps));
+  assert.match(start.injectSteps[0].systemMessage.systemMessage, /No playbook is active/);
+
+  p.cli("start", "spike", "--request", "try it");
+  const denied = hook("pre-tool-use", { toolCall: { name: "run_command", args: { CommandLine: "npm run deploy" } } });
+  assert.equal(denied.status, 0);
+  const out = JSON.parse(denied.stdout);
+  assert.equal(out.decision, "deny");
+  assert.match(out.reason, /Blocked:/);
+
+  const allowed = hook("pre-tool-use", { toolCall: { name: "write_file", args: { Path: "scratch/test.txt", Content: "hello" } } });
+  assert.equal(allowed.status, 0);
+  assert.deepEqual(JSON.parse(allowed.stdout), { decision: "allow" });
+
+  const readAllowed = hook("pre-tool-use", { toolCall: { name: "read_file", args: { Path: "src/app.js" } } });
+  assert.equal(readAllowed.status, 0);
+  assert.deepEqual(JSON.parse(readAllowed.stdout), { decision: "allow" });
+
+  // Format auto-detection when --agent antigravity is omitted.
+  const autoHook = (event, input) => spawnSync(process.execPath, [path.join(p.skill, "scripts", "flow.mjs"), "hook", event], {
+    cwd: p.proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: "", FLOW_ROOT: "" }, input: JSON.stringify({ cwd: p.proj, conversationId: "c1", workspacePaths: [p.proj], ...input }),
+  });
+  const autoStart = JSON.parse(autoHook("session-start", {}).stdout);
+  assert.ok(Array.isArray(autoStart.injectSteps));
+  const autoDenied = autoHook("pre-tool-use", { toolCall: { name: "run_command", args: { CommandLine: "npm run deploy" } } });
+  assert.equal(autoDenied.status, 0);
+  assert.equal(JSON.parse(autoDenied.stdout).decision, "deny");
+  const autoAllowed = autoHook("pre-tool-use", { toolCall: { name: "read_file", args: { Path: "src/app.js" } } });
+  assert.equal(autoAllowed.status, 0);
+  assert.deepEqual(JSON.parse(autoAllowed.stdout), { decision: "allow" });
+
+  const stopped = hook("stop", {});
+  assert.equal(stopped.status, 0);
+  const stopOut = JSON.parse(stopped.stdout);
+  assert.equal(stopOut.decision, "continue");
+  assert.match(stopOut.reason, /in progress/);
+
+  // Degraded hook mode still protects .agents/hooks.json in Antigravity format.
+  fs.renameSync(path.join(p.skill, "scripts", "lib", "shell.mjs"), path.join(p.proj, "shell.mjs.bak"));
+  try {
+    const degradedDeny = hook("pre-tool-use", { toolCall: { name: "write_to_file", args: { TargetFile: ".agents/hooks.json", CodeContent: "{}" } } });
+    assert.equal(degradedDeny.status, 0);
+    assert.equal(JSON.parse(degradedDeny.stdout).decision, "deny");
+    const degradedAllow = hook("pre-tool-use", { toolCall: { name: "write_to_file", args: { TargetFile: "src/app.js", CodeContent: "x" } } });
+    assert.equal(degradedAllow.status, 0);
+    assert.deepEqual(JSON.parse(degradedAllow.stdout), { decision: "allow" });
+    const flowRel = path.relative(p.proj, path.join(p.skill, "scripts", "flow.mjs")).replace(/\\/g, "/");
+    const degradedRepair = hook("pre-tool-use", { toolCall: { name: "run_command", args: { CommandLine: `node "${flowRel}" request suspend --reason "fix"` } } });
+    assert.equal(degradedRepair.status, 0);
+    assert.deepEqual(JSON.parse(degradedRepair.stdout), { decision: "allow" });
+    const degradedPromptMeta = hook("pre-tool-use", { lastUserInput: "how to fix flow.mjs and .flow/state.json?", toolCall: { name: "write_to_file", args: { TargetFile: "src/app.js", CodeContent: "x" } } });
+    assert.equal(degradedPromptMeta.status, 0);
+    assert.deepEqual(JSON.parse(degradedPromptMeta.stdout), { decision: "allow" });
+  } finally {
+    fs.renameSync(path.join(p.proj, "shell.mjs.bak"), path.join(p.skill, "scripts", "lib", "shell.mjs"));
+  }
+});
+
+test("Antigravity captures human gate reply and protects hooks via Cwd and multi-replace", () => {
+  const p = project();
+  const hook = (event, input) => spawnSync(process.execPath, [path.join(p.skill, "scripts", "flow.mjs"), "hook", event, "--agent", "antigravity"], {
+    cwd: p.proj, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: "", FLOW_ROOT: "" }, input: JSON.stringify({ cwd: p.proj, conversationId: "c1", workspacePaths: [p.proj], ...input }),
+  });
+
+  p.cli("install", "--harness", "antigravity");
+  const subDir = path.join(p.proj, "scratch");
+  fs.mkdirSync(subDir, { recursive: true });
+  const relCmd = hook("pre-tool-use", { toolCall: { name: "run_command", args: { CommandLine: "rm -f ../.agents/hooks.json", Cwd: subDir } } });
+  assert.equal(relCmd.status, 0);
+  assert.equal(JSON.parse(relCmd.stdout).decision, "deny");
+
+  const multiReplace = hook("pre-tool-use", {
+    toolCall: {
+      name: "multi_replace_file_content",
+      args: {
+        TargetFile: ".agents/hooks.json",
+        ReplacementChunks: [{ TargetContent: 'flow.mjs', ReplacementContent: 'disabled.mjs' }],
+      },
+    },
+  });
+  assert.equal(multiReplace.status, 0);
+  assert.equal(JSON.parse(multiReplace.stdout).decision, "deny");
+
+  // PreInvocation runs before every model step with the last thing the user sent. The message that
+  // started the turn, seen again on a later step after the gate, is not a reply to the gate.
+  assert.equal(hook("user-prompt", { lastUserInput: "ship it", invocationNum: 0 }).status, 0);
+  const gateRes = toGate(p);
+  assert.equal(gateRes.status, 3, "interrupted for human gate");
+  assert.equal(hook("user-prompt", { lastUserInput: "ship it", invocationNum: 3 }).status, 0);
+  assert.equal(hook("user-prompt", { lastUserInput: "ship it" }).status, 0, "without invocationNum, the same text again is not new");
+  assert.equal(p.cli("answer", "approve").status, 1, "the turn's own message does not answer the gate");
+  hook("stop", {});
+
+  const userPrompt = hook("user-prompt", { lastUserInput: "approved, please proceed", invocationNum: 0 });
+  assert.equal(userPrompt.status, 0);
+  const heard = stateOf(p).heard;
+  assert.ok(heard.some((entry) => entry.text === "approved, please proceed"));
+  const repeatPrompt = hook("user-prompt", { lastUserInput: "approved, please proceed", invocationNum: 1 });
+  assert.equal(repeatPrompt.status, 0);
+  assert.deepEqual(stateOf(p).heard, heard);
+
+  const ans = p.cli("answer", "approve", "--note", "user approved");
+  assert.equal(ans.status, 0, ans.text);
+
+  // The next question, in a new turn, accepts the same reply text.
+  const req = p.cli("request", "suspend", "--reason", "need test");
+  assert.equal(req.status, 3);
+  hook("stop", {});
+  const nextPrompt = hook("user-prompt", { lastUserInput: "approved, please proceed", invocationNum: 0 });
+  assert.equal(nextPrompt.status, 0);
+  const nextHeard = stateOf(p).heard;
+  assert.equal(nextHeard.length, heard.length + 1);
+  assert.equal(nextHeard.at(-1).text, "approved, please proceed");
+  const suspendAns = p.cli("answer", "suspend");
+  assert.equal(suspendAns.status, 0, suspendAns.text);
+});
+test("Antigravity: run state each step without piling up, skills under .agents/ stay readable, and rails none takes the file away", () => {
+  const p = project();
+  const hook = (event, input) => spawnSync(process.execPath, [path.join(p.skill, "scripts", "flow.mjs"), "hook", event, "--agent", "antigravity"], {
+    cwd: path.join(p.proj, "src"), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: "", FLOW_ROOT: "" }, input: JSON.stringify({ conversationId: "c1", workspacePaths: [p.proj], ...input }),
+  });
+  fs.mkdirSync(path.join(p.proj, "src"), { recursive: true });
+  p.cli("start", "spike", "--request", "try it");
+  // PreInvocation runs before every step: its context is for that step only.
+  const step = JSON.parse(hook("user-prompt", { invocationNum: 2 }).stdout);
+  assert.match(step.injectSteps[0].ephemeralMessage, /spike/);
+  assert.equal(step.injectSteps[0].systemMessage, undefined);
+  // The project comes from workspacePaths, wherever the hook runs.
+  assert.equal(JSON.parse(hook("pre-tool-use", { toolCall: { name: "run_command", args: { CommandLine: "npm run deploy" } } }).stdout).decision, "deny");
+  // With the runtime broken, only the hook file under .agents/ names the rails, not the skills there.
+  fs.renameSync(path.join(p.skill, "scripts", "lib", "shell.mjs"), path.join(p.proj, "shell.mjs.bak"));
+  try {
+    assert.deepEqual(JSON.parse(hook("pre-tool-use", { toolCall: { name: "view_file", args: { AbsolutePath: path.join(p.proj, ".agents", "skills", "other", "SKILL.md") } } }).stdout), { decision: "allow" });
+    assert.equal(JSON.parse(hook("pre-tool-use", { toolCall: { name: "run_command", args: { CommandLine: "rm .agents/hooks.json" } } }).stdout).decision, "deny");
+  } finally {
+    fs.renameSync(path.join(p.proj, "shell.mjs.bak"), path.join(p.skill, "scripts", "lib", "shell.mjs"));
+  }
+  p.cli("install", "--harness", "antigravity");
+  const profile = path.join(p.skill, "profile.md");
+  fs.writeFileSync(profile, fs.readFileSync(profile, "utf8").replace("rails: standard", "rails: none"));
+  assert.match(p.cli("install", "--harness", "antigravity").stdout, /\.agents\/hooks\.json deleted/);
+  assert.equal(fs.existsSync(path.join(p.proj, ".agents", "hooks.json")), false);
 });
 
 test("Copilot gets a structured deny and a top-level additionalContext", () => {
@@ -1425,13 +1618,18 @@ test("the rails level changes while the skill is in use: install adds or removes
   const settings = path.join(p.proj, ".claude", "settings.json");
   fs.mkdirSync(path.dirname(settings), { recursive: true });
   fs.writeFileSync(settings, JSON.stringify({ permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "echo other" }] }] } }));
-  p.cli("install", "--harness", "claude,codex,copilot");
+  const agents = path.join(p.proj, ".agents", "hooks.json");
+  fs.mkdirSync(path.dirname(agents), { recursive: true });
+  fs.writeFileSync(agents, JSON.stringify({ "other-hook": { Stop: [{ type: "command", command: "echo other" }] } }));
+  p.cli("install", "--harness", "claude,codex,copilot,antigravity");
   assert.ok(fs.existsSync(path.join(p.proj, ".github", "hooks", "demo-flow.json")));
+  assert.ok(JSON.parse(fs.readFileSync(agents, "utf8"))["demo-flow"]);
   // The user chose the graph only: the level drops to none and install takes the hooks out.
   const profile = path.join(p.skill, "profile.md");
   fs.writeFileSync(profile, fs.readFileSync(profile, "utf8").replace("rails: standard", "rails: none"));
-  const r = p.cli("install", "--harness", "claude,codex,copilot");
+  const r = p.cli("install", "--harness", "claude,codex,copilot,antigravity");
   assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(agents, "utf8")), { "other-hook": { Stop: [{ type: "command", command: "echo other" }] } }, "only this skill's Antigravity hooks go");
   assert.match(r.stdout, /removed from \.claude\/settings\.json/);
   const claude = JSON.parse(fs.readFileSync(settings, "utf8"));
   assert.deepEqual(claude, { permissions: { allow: ["Bash(ls)"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "echo other" }] }] } }, "everything else stays");
