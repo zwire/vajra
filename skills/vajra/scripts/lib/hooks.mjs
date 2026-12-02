@@ -20,11 +20,14 @@ import { describe, nextHint, askToSuspend } from "./status.mjs";
 
 const railsMsg = (root) => `the workflow's own rules (its playbooks, profile and scripts) and the hooks that enforce them change only while the rails are suspended, which only the user can allow. If the change is needed, ${askToSuspend(root)}.`;
 
+// Every refusal ends with the way out, so the agent never just says it cannot go on.
+const WAY_OUT = (root) => `If the rails are in the user's way, tell them what was blocked; if they ask you, in their own words, to take the rails off, record it with \`${flowCmd(root)} answer suspend\`.`;
+
 const STATE_MSG = "the run state and project bindings in .flow/ are changed only through flow.mjs or by the user (reading them with cat, jq, grep or Get-Content is fine; or try `flow status` or `flow log`).";
 const SHELL_MSG = {
   human: (root) => `only the user can approve, reject or suspend, and flow.mjs hook and mcp are run by the agent harness, not from the shell. At a human gate, stop and ${askAtGate("<n>", flowCmd(root))}. To change the workflow's own files, ${askToSuspend(root)}.`,
   rails: railsMsg,
-  agent: () => "the user's answer to a waiting question is a message they send, and a prompt handed to another agent session (or scheduled, or sent to one) arrives there as such a message, since its hooks are this workflow's. Wait until the user has answered, then start it.",
+  agent: () => "the user's answer to a waiting question is a message they send, and a prompt handed to another agent session (or scheduled) arrives there as such a message, since its hooks are this workflow's. Messages to the user are fine. Wait until the user has answered, then start it.",
   complex: "this command nests shells or scripts too deeply for the rails to check. Run it as simpler, separate commands.",
   clean: "git clean -x would delete the run state in .flow/; clean without -x/-X, or ask the user.",
   state: STATE_MSG,
@@ -159,7 +162,7 @@ export function runHook(event, input, root, opts = {}) {
     const reason = ask?.deny || preToolUse(g, state, input, root, opts);
     if (!reason) return null;
     st.log({ event: "block-tool", tool: input.tool_name, reason });
-    return { deny: reason };
+    return { deny: `${reason} ${WAY_OUT(root)}` };
   }
   // The user's picks in a choice dialog, which flow.mjs keeps like their messages.
   if (event === "post-tool-use") {

@@ -113,7 +113,8 @@ export function cmdStep(g, state, st, [nArg], o) {
     if (o.skip) refuse("a human gate cannot be skipped");
     if (run.steps[n].status === "done") refuse(`step ${n} is already approved`);
     if (run.steps[n].status === "rejected") refuse(`step ${n} was rejected; finish the playbook and take the exit that fits`);
-    run.awaiting = { step: n, since: now() };
+    // Asking again keeps the time of the first ask, so a reply that came in between still counts.
+    run.awaiting = { step: n, since: run.awaiting?.step === n ? run.awaiting.since : now() };
     st.log({ event: "await", run: run.id, playbook: node.id, step: n });
     throw new Stop(`STOP. Step ${n} is a human gate: "${gateText(s)}"\nPresent what the user needs to decide, then ${askAtGate(n)}. Only the user can pass it (or run \`flow approve\` themselves).`, 3);
   }

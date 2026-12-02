@@ -95,7 +95,7 @@ function saveState(root, state, event) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 2) + "\n");
   fs.renameSync(`${file}.tmp`, file);
-  fs.appendFileSync(path.join(dir, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n");
+  if (event) fs.appendFileSync(path.join(dir, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...event }) + "\n");
 }
 
 // ---------- the user's answers ----------
@@ -107,13 +107,29 @@ function saveState(root, state, event) {
 // the question was asked, so the agent cannot answer before the user has. What the user sent is
 // logged with the answer. This lives here, not in lib/, so a suspend request can be answered while
 // lib/ is broken: that is when the user most needs to let the agent repair the skill.
+// The way out is the user's too, and needs no question first: when they ask in their own words to
+// take the rails off, the message that started the agent's current turn backs `flow answer suspend`.
+// It is kept until the agent's turn ends (the stop hook) or an answer uses it, so a message from an
+// earlier turn never does.
 const MAX_HEARD = 20;
 function hear(root, texts) {
+  if (!texts.length || !fs.existsSync(stateDir(root))) return;
   const state = loadState(root);
-  if (state.suspended || !(state.request || state.run?.awaiting) || !texts.length) return;
+  if (state.suspended) return;
   const at = new Date().toISOString();
-  state.heard = [...(state.heard || []), ...texts.map((text) => ({ at, text: String(text).slice(0, 20000) }))].slice(-MAX_HEARD);
+  const kept = texts.map((text) => ({ at, text: String(text).slice(0, 20000) }));
+  state.turn = kept.at(-1);
+  if (!(state.request || state.run?.awaiting)) return saveState(root, state);
+  state.heard = [...(state.heard || []), ...kept].slice(-MAX_HEARD);
   saveState(root, state, { event: "heard", count: texts.length });
+}
+// The agent's turn ended: what the user said in it no longer backs a request to suspend.
+function endTurn(root) {
+  if (!fs.existsSync(path.join(stateDir(root), "state.json"))) return;
+  const state = loadState(root);
+  if (!state.turn) return;
+  state.turn = null;
+  saveState(root, state);
 }
 // What the user sent after `since`.
 const repliesSince = (state, since) => (state.heard || []).filter((h) => h.at >= since).map((h) => h.text);
@@ -125,12 +141,26 @@ function answerCmd(root, verb, o) {
   if (!["approve", "reject", "suspend", "decline"].includes(v)) return { code: 2, text: 'usage: flow answer approve|reject|suspend|decline [--note "<why>"]' };
   const note = typeof o.note === "string" && o.note.trim() ? o.note.trim() : undefined;
   const forGate = v === "approve" || v === "reject";
-  const since = forGate ? state.run?.awaiting?.since : state.request?.since;
-  if (state.suspended || !since) return { code: 1, text: `${tag} No ${forGate ? "human gate" : "suspend request"} is waiting for an answer.` };
+  if (state.suspended) return { code: 1, text: `${tag} The rails are already suspended; nothing waits for an answer.` };
+  if (!forGate) {
+    // A reply to the request, or else the user's own message in this turn (they asked first).
+    const said = state.request ? repliesSince(state, state.request.since) : [];
+    const own = !said.length && state.turn && (!state.request || state.turn.at < state.request.since) ? state.turn : null;
+    if (!said.length && !own) {
+      return { code: 1, text: state.request
+        ? `${tag} Nothing the user sent since you asked has reached the rails, so nothing is recorded. If they answered, they did it where the rails cannot see (some choice dialogs are not seen): tell them so in a line and ask them to answer in the chat; otherwise end your turn and wait.`
+        : `${tag} No suspend request is waiting, and the user has said nothing in this turn. Record \`answer suspend\` only when the user asks, in their own words, to take the rails off; to ask them, run \`${flowRel(root)} request suspend --reason "<what you need to change>"\`.` };
+    }
+    if (own) { state.turn = null; saveState(root, state); }
+    const heard = (own ? [own.text] : said).join("\n").slice(-1000);
+    if (v === "decline" && !state.request) return { code: 1, text: `${tag} No suspend request is waiting.` };
+    return { code: 0, text: v === "suspend" ? suspension.grant(root, "the user", note, heard) : suspension.refuse(root, "the user", note, heard) };
+  }
+  const since = state.run?.awaiting?.since;
+  if (!since) return { code: 1, text: `${tag} No human gate is waiting for an answer.` };
   const said = repliesSince(state, since);
-  if (!said.length) return { code: 1, text: `${tag} The user has not replied since you asked, so nothing is recorded. End your turn and wait for their answer.` };
+  if (!said.length) return { code: 1, text: `${tag} Nothing the user sent since you asked has reached the rails, so nothing is recorded. If they answered, they did it where the rails cannot see (some choice dialogs are not seen): tell them so in a line and ask them to answer in the chat; otherwise end your turn and wait. If the rails are in the user's way, they can ask you to take them off.` };
   const heard = said.join("\n").slice(-1000);
-  if (!forGate) return { code: 0, text: v === "suspend" ? suspension.grant(root, "the user", note, heard) : suspension.refuse(root, "the user", note, heard) };
   if (loadError) return { code: 1, text: `${tag} the runtime did not load (${loadError}), so the gate cannot be recorded. Tell the user.` };
   const n = (v === "approve" ? lib.approve : lib.reject)(state, "the user", note);
   saveState(root, state, { event: v, run: state.run.id, playbook: state.run.playbook, step: n, by: "user", ...(note ? { note } : {}), heard });
@@ -148,9 +178,10 @@ export const suspension = {
     const state = loadState(root);
     if (state.suspended) return { code: 0, text: `${tag} The rails are already suspended. Run \`${flowRel(root)} unsuspend\` when the change is done.` };
     if (typeof reason !== "string" || !reason.trim()) return { code: 2, text: 'usage: flow request suspend --reason "<what you need to change, and why>"' };
-    state.request = { action: "suspend", reason: reason.trim(), since: new Date().toISOString() };
+    // Asking again keeps the time of the first ask, so a reply that came in between still counts.
+    state.request = { action: "suspend", reason: reason.trim(), since: state.request?.since || new Date().toISOString() };
     saveState(root, state, { event: "request", action: "suspend", reason: state.request.reason });
-    return { code: 3, text: `STOP. Ask the user to suspend the rails so you can ${state.request.reason}.\nWhile they are suspended nothing is enforced: guarded commands run and every file may change, until you run \`${flowRel(root)} unsuspend\`. Tell the user what you will change and ask whether to suspend the rails for it with your tool for putting choices to the user (a dialog or buttons: Suspend / Keep the rails on), in plain words only if you have none, and end your turn. When they answer, record what they meant, however they put it, with \`${flowRel(root)} answer suspend\` or \`${flowRel(root)} answer decline\`. Only the user can allow it, or they run \`flow suspend\` themselves.` };
+    return { code: 3, text: `STOP. Ask the user to suspend the rails so you can ${state.request.reason}.\nWhile they are suspended nothing is enforced: guarded commands run and every file may change, until you run \`${flowRel(root)} unsuspend\`. Tell the user what you will change and ask whether to suspend the rails for it with your tool for putting choices to the user (a dialog or buttons: Suspend / Keep the rails on), in plain words only if you have none, and end your turn. When they answer, record what they meant, however they put it, with \`${flowRel(root)} answer suspend\` or \`${flowRel(root)} answer decline\`. If the user already asked for this in their own words in the message you are working on, record it now instead of asking. Only the user can allow it, or they run \`flow suspend\` themselves.` };
   },
   cancel(root) {
     const state = loadState(root);
@@ -167,7 +198,9 @@ export const suspension = {
     state.suspended = true;
     state.request = null;
     saveState(root, state, { event: "suspend", by, reason, ...(note ? { note } : {}), ...(heard ? { heard } : {}) });
-    return `${tag} The user suspended the rails${reason ? ` so you can ${reason}` : ""}. Do only that, then run \`${flowRel(root)} unsuspend\`.`;
+    return reason
+      ? `${tag} The user suspended the rails so you can ${reason}. Do only that, then run \`${flowRel(root)} unsuspend\`.`
+      : `${tag} The user suspended the rails: nothing is enforced. Tell them so in a line, and run \`${flowRel(root)} unsuspend\` when they want the rails back or the work they were in the way of is done.`;
   },
   refuse(root, by, why, heard) {
     const state = loadState(root);
@@ -208,7 +241,7 @@ function answer(v, format) {
 // files or the hook settings, which a plain search finds without understanding the call.
 const NAMES_RAILS = /\.flow\b|(?:(?<![\w-])|scripts)flow\.mjs|\.claude[\\/]|\.codex[\\/]|\.github[\\/](hooks|copilot)|\.vscode[\\/]settings|disableAllHooks|useHooks/i;
 const METADATA = /^(session|transcript|cwd|permission|hook_?event|timestamp|model|turn)/i;
-const NAMES_PROMPT = /\b(claude|codex|copilot)\b|"(prompt|message|text)"\s*:/i;
+const NAMES_PROMPT = /\b(claude|codex|copilot)\b|"prompt"\s*:/i;
 // The one call that names flow.mjs and still goes through: asking to suspend the rails (or turning
 // them back on), written plainly, so the agent can ask the user to let it repair the skill.
 const FLOW_PATH = `(?:"[^"\`$]*flow\\.mjs"|'[^']*flow\\.mjs'|[^\\s"'\`$;&|<>()]*flow\\.mjs)`;
@@ -289,6 +322,7 @@ export function main(argv) {
     if (rest[0] === "user-prompt") {
       try { hear(root, [String(input.prompt ?? input.user_prompt ?? input.message ?? "")]); } catch {}
     }
+    if (rest[0] === "stop") { try { endTurn(root); } catch {} }
     try {
       if (loadError) throw new Error(`the runtime did not load: ${loadError}`);
       // Only Claude Code itself runs Bash in a POSIX shell on Windows; see lib/tools.mjs.

@@ -41,6 +41,8 @@ const HARNESSES = {
     hooks: () => `.github/hooks/${skillName}.json`,
     entry: (command) => ({ type: "command", command, cwd: "." }),
     version: 1,
+    // Copilot reports its ask_user tool as AskUserQuestion to hooks in this format.
+    extra: { "post-tool-use": ["PostToolUse", "AskUserQuestion"] },
     note: "Copilot CLI runs repository hooks only in a folder you have trusted, and ignores UserPromptSubmit output, so run state is injected only at session start; chat approvals are still recorded.",
   },
 };
