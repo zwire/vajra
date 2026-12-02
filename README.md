@@ -2,11 +2,11 @@
 
 # ⚡ vajra
 
-**Generate your own workflow skill, and put your agent on rails.**
+**Generate your own workflow skill, and put your agent on rails when you want them.**
 
 <sub>A <b>vajra</b> is the thunderbolt of Indian mythology, said to be as unbreakable as a diamond. Like a strike of lightning, vajra finds the shortest path through how you work in an instant; like a diamond, the rails it lays down do not bend.</sub>
 
-A meta skill for AI coding agents. Describe how you work and what you build. It questions you until the plan is tight, then writes a **workflow graph** of playbooks, gates and exits fitted to your domain, plus a **runtime and lifecycle hooks** that enforce it in whichever agent you use. Your agent cannot skip a gate, take an exit the graph does not have, or run a deploy nobody approved.
+A meta skill for AI coding agents. Describe how you work and what you build. It questions you until the plan is tight, then writes a **workflow graph** of playbooks, gates and exits fitted to your domain, and, as far as you choose, a **runtime and lifecycle hooks** that enforce it in whichever agent you use. With rails on, your agent cannot skip a gate, take an exit the graph does not have, or run a deploy nobody approved. Without them, you get the graph alone, and you can change your mind at any time.
 
 [![CI](https://github.com/zwire/vajra/actions/workflows/ci.yml/badge.svg)](https://github.com/zwire/vajra/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -31,7 +31,7 @@ flowchart LR
   subgraph flow ["/your-flow · every task"]
     f1["Router → playbook:<br/>steps, checks, exits"] --> f2{{"Human gate<br/>before the irreversible"}}
   end
-  subgraph rails ["Rails · every tool call"]
+  subgraph rails ["Rails · opt-in · every tool call"]
     r1["flow.mjs: run state, legal moves<br/>Hooks: block, guard, inject"]
   end
   you --> gen --> flow
@@ -86,7 +86,7 @@ node <your-flow>/scripts/flow.mjs install --harness claude,codex,copilot   # any
 | Get the rails out of your way | Say so in your own words ("take the guard off for now"). The agent records it at once, no question first, and turns them back on when you want |
 | See where the run is, or what happened | Ask the agent; it runs `flow status` and `flow log` |
 
-Every decision is a question the agent puts to you, so a phone is enough, including for an agent running in the cloud. Where the agent has a choice dialog (Claude Code's AskUserQuestion, Copilot's ask_user, Codex's request_user_input) you tap a choice; otherwise, or whenever you prefer, you answer in your own words. The agent records what you meant, and the rails accept it only once you have replied since the question was asked: they never parse your wording or the host's message format, and the agent cannot answer for you. Once you have answered, you are not asked again. With the optional MCP server, clients that support elicitation show the choices as a dialog. If you do have a terminal, the same decisions work there: `node <your-flow>/scripts/flow.mjs approve --by <you>`, `reject --reason "..."`, `suspend` and `unsuspend`.
+Every decision is a question the agent puts to you, so a phone is enough, including for an agent running in the cloud. Where the agent has a choice dialog (Claude Code's AskUserQuestion, Copilot's ask_user, Codex's request_user_input) you tap a choice; otherwise, or whenever you prefer, you answer in your own words. The agent records what you meant. With rails on, the rails accept it only once you have replied since the question was asked: they never parse your wording or the host's message format, and the agent cannot answer for you. Once you have answered, you are not asked again. With the optional MCP server, clients that support elicitation show the choices as a dialog. If you do have a terminal, the same decisions work there: `node <your-flow>/scripts/flow.mjs approve --by <you>`, `reject --reason "..."`, `suspend` and `unsuspend`.
 
 The agent's side (`flow start`, `step`, `finish`, `exit`) is written into your skill's `SKILL.md`, so you never type it. Your repository's commands and paths live in `.flow/your-flow/project.md`; commit it. Run state and history live next to it; commit them for an audit trail or ignore `.flow/*/state.json`, `log.jsonl` and `runs/`.
 
@@ -98,7 +98,7 @@ vajra runs **only when you invoke it**. What you ask for picks the mode:
 
 | Mode | Ask for example | What it does |
 |---|---|---|
-| **Generate** | "Make me a workflow: …" | Infers your style profile and domain model, grills you, composes the graph and rails, writes and validates the skill, dry-runs it on the runtime, and installs the hooks for your agents once you say yes |
+| **Generate** | "Make me a workflow: …" | Infers your style profile and domain model, grills you (including how much to enforce), composes the graph, writes and validates the skill, dry-runs it, and installs hooks for your agents only if you chose rails |
 | **Consult** | "What workflow do I need for …? Don't generate yet." | Runs only the grilling session and recommends a workflow |
 | **Evolve** | "We keep skipping the review; update your-flow." / "The hooks get in the way; review what your-flow enforces." | Applies the smallest change to a generated skill after a retro, a phase shift, or a change in risk or domain. Enforcement can be raised, lowered or removed at any time, from what the run log shows the rails did |
 | **Inspect** | "Show me your-flow's graph and what it enforces." | Explains, renders or audits a generated skill and its rails |
@@ -110,14 +110,14 @@ Agents get much more reliable with a **routed playbook skill**: a router that se
 1. **They encode someone else's world**: their team size, their tooling, their risk tolerance, and a generic picture of "your domain".
 2. **Following them is optional.** A skill is prose. Under pressure, after a context compaction, or halfway through a long run, the agent skips the review, takes a shortcut past the gate, or runs the deploy because it seemed fine.
 
-vajra fixes both. It builds the graph **around you**, and **enforces** it.
+vajra fixes both. It builds the graph **around you**, and **enforces** as much of it as you choose.
 
 | | A downloaded workflow skill | A skill from vajra |
 |---|---|---|
 | Fits | Its author's team, stack and risk | Your declared style, your domain model, your exact commands |
 | Domain | A preset, or nothing | Built for you at the resolution your work needs; generic steps are flagged |
-| Following it | The honor system | A runtime that refuses illegal moves, and hooks that block what the graph forbids |
-| Human approval | "Ask the user first" in prose | Only a message from the human passes a gate; the agent cannot approve itself |
+| Following it | The honor system | The graph by default; when you choose rails, a runtime that refuses illegal moves and hooks that block what the graph forbids |
+| Human approval | "Ask the user first" in prose | With rails, only a message or pick from the human passes a gate; the agent cannot approve itself |
 | Correctness | Read it and hope | Graph-checked: no dead ends, no trap cycles, no skipped gates |
 | Over time | Drifts until abandoned | Evolves after retros and phase shifts, with a recorded history and an audit log |
 
@@ -227,12 +227,12 @@ $ (agent) abctl ramp search-ranker-0412 --percent 50
 | Only declared exits, only after "Done when" | `flow exit` refuses anything else; `flow finish` needs every step recorded |
 | Checks decide the branch | `checks:` run on finish; exits marked `on: pass` / `on: fail` open accordingly |
 | Human gates pass only by the human | The human answers in a choice dialog or in their own words, and the agent records it with `flow answer`; it counts only once the human has replied (or tapped a choice in a dialog the agent could not pre-fill) since the question. Or the human runs `flow approve` in their own terminal; the agent's attempts are blocked |
-| Only the human switches the rails off | The agent asks with `flow request suspend --reason "..."`; they are suspended only when the human then says yes, recorded the same way. The agent turns them back on with `flow unsuspend` |
+| Only the human switches the rails off | The human says so in their own words at any time, or the agent asks with `flow request suspend --reason "..."` and the human says yes; either is recorded with `flow answer suspend`. Every block names this way out. The agent turns them back on with `flow unsuspend` |
 | Irreversible commands wait for their gate | The tool hook matches `irreversible:` patterns and checks the gate before the step the command belongs to. When steps behind different gates run the same command (two ramp stages), it is matched against each step's own command, and a later stage never passes on an earlier stage's approval |
 | Throwaway stays throwaway | `writes: [${scratch}/**]` limits edits while a throwaway playbook is active; `writes: []` makes a playbook read-only |
 | The agent stays oriented | Current playbook and next move are injected at session start and on every prompt during a run (Copilot CLI drops prompt-hook output, so there only at session start); stopping mid-playbook is bounced once per state of progress |
 
-Three levels (`advisory`, `standard`, `strict`) come from your profile. Install the hooks for the agents you use:
+Four levels: `none` (the graph only, the default), `advisory`, `standard` and `strict`. vajra recommends one in the interview and you choose. You can raise, lower or remove it at any time in Evolve mode, which starts from what the rails actually did (`flow log --summary`). `flow install` follows the level: it writes the hooks, or at `none` removes them. Install the hooks for the agents you use:
 
 ```bash
 node <your-flow>/scripts/flow.mjs install --harness claude,codex,copilot   # any subset
