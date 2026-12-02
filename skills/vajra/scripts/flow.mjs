@@ -131,6 +131,10 @@ function endTurn(root) {
   state.turn = null;
   saveState(root, state);
 }
+// `rails: none` in the skill's profile: the graph only, with no hooks to keep the user's messages.
+function graphOnly() {
+  try { return /^rails:\s*none\s*$/m.test(fs.readFileSync(path.join(skillDir, "profile.md"), "utf8").split(/^---\s*$/m)[1] || ""); } catch { return false; }
+}
 // What the user sent after `since`.
 const repliesSince = (state, since) => (state.heard || []).filter((h) => h.at >= since).map((h) => h.text);
 
@@ -158,7 +162,8 @@ function answerCmd(root, verb, o) {
   }
   const since = state.run?.awaiting?.since;
   if (!since) return { code: 1, text: `${tag} No human gate is waiting for an answer.` };
-  const said = repliesSince(state, since);
+  // A graph-only skill installs no hooks, so nothing can hear the user: the agent's record stands.
+  const said = graphOnly() ? ["(graph only: recorded by the agent)"] : repliesSince(state, since);
   if (!said.length) return { code: 1, text: `${tag} Nothing the user sent since you asked has reached the rails, so nothing is recorded. If they answered, they did it where the rails cannot see (some choice dialogs are not seen): tell them so in a line and ask them to answer in the chat; otherwise end your turn and wait. If the rails are in the user's way, they can ask you to take them off.` };
   const heard = said.join("\n").slice(-1000);
   if (loadError) return { code: 1, text: `${tag} the runtime did not load (${loadError}), so the gate cannot be recorded. Tell the user.` };

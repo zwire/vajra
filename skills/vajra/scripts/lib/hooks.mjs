@@ -146,6 +146,8 @@ function stopCheck(g, state, input, root) {
 // opts are passed to toolAction (which shell a Bash tool runs).
 export function runHook(event, input, root, opts = {}) {
   const g = loadGraph(root);
+  // A graph-only skill enforces nothing, even where hooks were installed for it.
+  if (g.ok && railsLevel(g) === "none") return null;
   const st = openStore(root);
   const state = st.load();
   const event_ = input.hook_event_name || "SessionStart";

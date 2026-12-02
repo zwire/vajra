@@ -66,6 +66,9 @@ Pick the ones that apply; skip the rest.
 - "What lead times exist outside the code (hardware, data collection, approvals, store review)?"
 - "What does the smallest convincing evidence look like in this domain?"
 
+**Enforcement** (always ask once, as a choice pre-set to `none` unless the risk answers call for more; see [composition.md](../references/composition.md#6-lay-the-rails))
+- "Should the agent just follow the graph, or should hooks also stop it: before irreversible commands, outside the playbook's paths, or whenever no playbook is active?" Say what each level would block in this project.
+
 **Fit**
 - "Which part of your current workflow do you skip most often, and why?"
 - "Where do you lose the most time today?"

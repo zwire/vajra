@@ -67,7 +67,10 @@ export function install(root, o) {
   // This skill's hook commands in any form an earlier install wrote; they are replaced, not added to.
   const ours = (c) => typeof c === "string" && /flow\.mjs["']?\s+hook\s/.test(c) && (c.includes(rel) || c.includes(script));
 
-  for (const name of names) {
+  // A graph-only skill has nothing for hooks to enforce; only its project file is written.
+  const graphOnly = (() => { const g = loadGraph(root); return g.ok && (g.profile.rails || "standard") === "none"; })();
+  if (graphOnly) report.push(`${skillName} has \`rails: none\` (the graph only), so no hooks are installed. To add enforcement, agree a rails level with the user and set it in the skill's profile.md (vajra's Evolve mode), then install again.`);
+  for (const name of graphOnly ? [] : names) {
     const h = HARNESSES[name];
     const target = !inRoot ? JSON.stringify(script) : h.fromRoot ? `"${ROOT}/${rel}"` : JSON.stringify(rel);
     const file = h.hooks(scope);

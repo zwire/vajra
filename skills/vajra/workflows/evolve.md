@@ -20,7 +20,7 @@ Change an existing generated skill without losing what already works. Copy these
 | New recurring use case | Add one playbook with a route and exits |
 | Repeated failure (bugs escaping, rework) | Add a proof requirement or gate exactly where the failure entered |
 | New domain area (a vision system added to a robot, hardware arriving) | Add an area to the domain model with its facets; adapt evidence, irreversible commands and rails; add its playbooks |
-| Rails too loose or too tight (an irreversible command slipped through, hooks block routine work) | Add the missing `irreversible` pattern or `writes` path through a binding; change `rails` with the reason |
+| Rails too loose or too tight (an irreversible command slipped through, hooks block routine work) | Add the missing `irreversible` pattern or `writes` path through a binding; change `rails` with the reason. Raising it from `none` needs the user's choice and `flow install`; lowering it to `none` makes installed hooks do nothing |
 | The repository changed (a command renamed, a directory moved), or the skill is reused in another repository | Change only the values in `.flow/<name>/project.md`; the skill stays as it is. Add a binding only when a new kind of value is needed |
 
 ## 3. Consult

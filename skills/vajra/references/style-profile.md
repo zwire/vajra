@@ -20,7 +20,7 @@ The style profile is the normalized form of "how I want to work". Composition ru
 | `facets` | `measured-outcome` · `perceptual-output` · `data-dependence` · `stand-in-ladder` · `physical-world` · `shared-contracts` · `data-mutation` · `external-release` · `resource-budgets` · `reproducibility` | Evidence, extra playbooks, gates, irreversible actions and rails ([facets/](facets/README.md)) |
 | `hardware` | `none` · `simulated` · `attached` · `custom-hardware` | Anything above `none` implies the `physical-world` facet, whose safety rules win |
 | `invocation` | `explicit` · `auto` | Whether the generated skill's description tells agents to run it only when invoked by name, or to trigger on matching tasks. Default `explicit` |
-| `rails` | `advisory` · `standard` · `strict` | How hard the runtime and hooks enforce the graph ([composition.md](composition.md#6-lay-the-rails)) |
+| `rails` | `none` · `advisory` · `standard` · `strict` | Whether hooks enforce the graph, and how hard. `none` (the graph only) unless the user chooses more in the consult ([composition.md](composition.md#6-lay-the-rails)) |
 | `toolchain` | free-form map | Concrete commands: VCS host, CI, test, lint, typecheck, deploy, issue tracker. Recorded in the project file, not the skill; playbooks name them through bindings |
 | `vocabulary` | free-form map | The user's own words for things ("ticket", "story", "experiment", "card") |
 
@@ -43,7 +43,7 @@ Map phrases to values. Explicit statements override cues; record the cue as evid
 | "QA sign-off", "test plan", "exploratory testing" | dedicated QA playbooks, `verification: test-after` at least |
 | "TDD", "red-green" | `verification: tdd` |
 | "just me", "side project" | `team: solo` |
-| "don't ask me", "run overnight", "autonomous" | `autonomy: high`, `rails: strict` |
+| "don't ask me", "run overnight", "autonomous" | `autonomy: high`; recommend `rails: strict` in the consult |
 | "check with me", "I want to review everything" | `autonomy: low` |
 | Repository has no tests | `verification` defaults to `evidence` unless stated |
 | CI config, deploy config, monitoring config present | `journey` likely includes `extract`; take commands from config |

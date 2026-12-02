@@ -1,6 +1,6 @@
 # Generate a workflow skill
 
-Turn a stated way of working into an installed, validated workflow skill that runs on rails. Copy these steps into your todo list. If you skip a step, keep it in the list and write down why.
+Turn a stated way of working into an installed, validated workflow skill: a graph the agent follows, with as much enforcement as the user chose (none by default). Copy these steps into your todo list. If you skip a step, keep it in the list and write down why.
 
 ## 1. Capture the declaration
 
@@ -51,7 +51,7 @@ Read [../references/composition.md](../references/composition.md) and apply it i
 3. Apply the **domain model**: rewrite steps and evidence in the domain's terms, add the playbooks the facets call for, collect irreversible actions and their commands.
 4. Add **gates**: promotion gates between lifecycles the journey crosses (with `promotes`); human gates before irreversible steps; gate strictness from the failure-cost axis.
 5. Set **parameters** per playbook: timeboxes, verification posture, parallelism, autonomy checkpoints, the toolchain's commands as bindings.
-6. Lay the **rails**: `checks`, `writes`, `irreversible` patterns (all through bindings) and `on: pass|fail` exits per playbook; the `rails` level.
+6. Lay the **rails**: `checks`, `writes`, `irreversible` patterns (all through bindings) and `on: pass|fail` exits per playbook; the `rails` level the user chose in the consult (`none` unless they chose more).
 7. **Prune**: remove every playbook, step and gate that no profile value justifies. Merge playbooks that would always run back to back.
 
 Copy blueprints from [../references/blueprints/](../references/blueprints/README.md). Blueprints are generic on purpose: they are skeletons, not output. Rename steps into the user's vocabulary, replace every generic phrase with the domain model's real commands (as bindings) and evidence, and drop what does not apply.
@@ -106,6 +106,8 @@ Fix every `ERROR` and re-run until it prints `OK` (`graph.md` is only written on
 
 ## 9. Dry-run one request on the rails
 
+With `rails: none`, walk the request through the playbooks on paper instead (entry, steps, gates, exits) and skip to step 10.
+
 Pick a realistic request from the user's declaration and walk it through the generated runtime in a throwaway state directory, so nothing lands in the project:
 
 ```bash
@@ -122,7 +124,9 @@ Check that the expected entry matches, the exits you need are open, human gates 
 
 ## 10. Install the rails
 
-Explain what the hooks will enforce at the chosen `rails` level and where enforcement ends (see [../references/rails.md](../references/rails.md)). Detect which of the supported agents (Claude Code, Codex, GitHub Copilot) the project uses from `.claude/`, `.codex/` and `.github/hooks/`. Then:
+With `rails: none`, install no hooks. Run `node <skill>/scripts/flow.mjs install --harness <agent>` only if the project file is missing (it writes the skeleton and no hooks), and tell the user that enforcement can be added later through Evolve.
+
+Otherwise, explain what the hooks will enforce at the chosen `rails` level and where enforcement ends (see [../references/rails.md](../references/rails.md)). Detect which of the supported agents (Claude Code, Codex, GitHub Copilot) the project uses from `.claude/`, `.codex/` and `.github/hooks/`. Then:
 
 1. [human-gate] Ask the user whether to install the hooks, for which agents, and at which scope (shared project settings or personal settings).
 2. On yes, run `node <skill>/scripts/flow.mjs install --harness <agents> [--scope local]`. Show the files it changed.
@@ -136,7 +140,7 @@ Reply with:
 - The skill name, location, and how to invoke it (`/<name>` or by describing the task).
 - The rendered Mermaid graph from `graph.md`.
 - One line per playbook: what it is for.
-- The rails: level, guarded commands, write limits, checks, and for which agents the hooks are installed.
+- The rails: level (and that `none` means the graph only), guarded commands, write limits, checks, and for which agents the hooks are installed.
 - The bindings and their values in `.flow/<name>/project.md`, and that reusing the skill in another repository means copying the skill and writing a new project file (`flow install` writes a skeleton).
 - The profile values and domain model that most shaped the graph, and the assumptions you made instead of asking, so the user can correct them.
 - How to evolve it: "Run vajra again after a retro or when the project changes phase."

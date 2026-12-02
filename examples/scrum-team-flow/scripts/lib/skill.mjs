@@ -152,7 +152,8 @@ export function validateSkill(dir, { project } = {}) {
       const what = [stale.length && `differs in ${stale.join(", ")}`, left.length && `has files vajra no longer ships (lib/${left.join(", lib/")})`].filter(Boolean).join(" and ");
       warn("scripts/", `runtime does not match vajra ${VERSION}: it ${what}; when this vajra is the newer, update the skill as vajra's workflows/evolve.md#update-to-a-new-vajra says`);
     }
-    if (!/scripts\/flow\.mjs/.test(skillBody)) warn("SKILL.md", "router does not tell the agent to drive the run with scripts/flow.mjs");
+    // A graph-only skill (`rails: none`) is followed by hand.
+    if (profile?.rails !== "none" && !/scripts\/flow\.mjs/.test(skillBody)) warn("SKILL.md", "router does not tell the agent to drive the run with scripts/flow.mjs");
   }
 
   if (profile) checkComposition(profile, fm, nodes, err, warn);

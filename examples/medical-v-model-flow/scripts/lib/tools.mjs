@@ -26,12 +26,11 @@ const CONTEXT_KEY = /^(cwd|root|dir|working_?dir(ectory)?|workspace(_?root)?|bas
 const COMMAND_KEY = /^(command|cmd|commandline|command_line|args|argv)$/i;
 const CODE_KEY = /^(code|script|source|program)$/i;
 const MAX_INPUT_DEPTH = 32;
-// Values that a tool may submit as a prompt: a `prompt` (a scheduled or delegated task), or the
-// `message` or `text` of a tool that sends, schedules or starts something. A subagent's prompt
-// (Task, Agent) never reaches the prompt hook.
+// Values that a tool submits as a prompt: a `prompt` (a scheduled or delegated task). A subagent's
+// prompt (Task, Agent) never reaches the prompt hook. A message is not read as one: guessing from a
+// tool's name which messages come back as prompts blocked the agent from writing to the user (a
+// chat post, a notification) while a question waited for them, so it could not ask.
 const PROMPT_KEY = /^prompt$/i;
-const MESSAGE_KEY = /^(message|text)$/i;
-const SENDS = /send|messag|notif|chat|trigger|cron|schedul|wakeup|loop|session|remote|queue/;
 const SUBAGENT = /^(task|agent)$/;
 
 // An argv array quoted back into one line, so `["bash", "-lc", "x y"]` keeps its script whole.
@@ -110,7 +109,7 @@ export function toolAction(input, { bashIsPosix = true } = {}) {
     deletes: nameWords(input.tool_name || input.toolName || "").some((x) => DELETING_WORD.test(x)),
     lines: values.filter((x) => COMMAND_KEY.test(x.key)).map((x) => shellLine(name, x.text, bashIsPosix)),
     code: values.filter((x) => CODE_KEY.test(x.key)).map((x) => x.text),
-    prompts: SUBAGENT.test(name) ? [] : values.filter((x) => PROMPT_KEY.test(x.key) || (MESSAGE_KEY.test(x.key) && SENDS.test(name))).map((x) => x.text),
+    prompts: SUBAGENT.test(name) ? [] : values.filter((x) => PROMPT_KEY.test(x.key)).map((x) => x.text),
     // Every value is checked as a path; prose resolves to no real path, so it does no harm.
     values: values.filter((x) => x.text && x.text.length < 4096).map((x) => ({ text: x.text.replace(/^file:\/\//i, ""), context: CONTEXT_KEY.test(x.key) })),
   };

@@ -65,7 +65,7 @@ It reads your repository, asks you a few short rounds of multiple-choice questio
 - "Robot perception stack with a camera. We have a simulator and one real arm."
 - "Analysis notebooks that sometimes turn into nightly pipelines on BigQuery."
 
-**3. Turn on the rails.** At the end it offers to install the hooks for the agents your project uses. You can also do it yourself:
+**3. Choose how much to enforce.** By default the skill is the graph only: the agent follows the playbooks and asks you at human gates, and nothing is blocked. In the interview, vajra asks whether you also want rails (hooks that stop irreversible commands until you approve, keep edits to the playbook's paths, and so on) and recommends a level for your risks. If you choose rails, it offers to install the hooks for the agents your project uses. You can also do it yourself:
 
 ```bash
 node <your-flow>/scripts/flow.mjs install --harness claude,codex,copilot   # any subset
@@ -83,6 +83,7 @@ node <your-flow>/scripts/flow.mjs install --harness claude,codex,copilot   # any
 | Pass a human gate | When the agent stops at a gate and asks, tap Approve or just say so (`ok, ship it`) |
 | Refuse a gate | Tap Reject or say why not; the agent takes the exit that fits |
 | Let the agent change the workflow itself (a playbook, the project's values, vajra Evolve) | When the agent asks to suspend the rails and says what it will change, tap a choice or answer in your own words. It turns them back on when it is done |
+| Get the rails out of your way | Say so in your own words ("take the guard off for now"). The agent records it at once, no question first, and turns them back on when you want |
 | See where the run is, or what happened | Ask the agent; it runs `flow status` and `flow log` |
 
 Every decision is a question the agent puts to you, so a phone is enough, including for an agent running in the cloud. Where the agent has a choice dialog (Claude Code's AskUserQuestion) you tap a choice; otherwise, or whenever you prefer, you answer in your own words. The agent records what you meant, and the rails accept it only once you have replied since the question was asked: they never parse your wording or the host's message format, and the agent cannot answer for you. Once you have answered, you are not asked again. With the optional MCP server, clients that support elicitation show the choices as a dialog. If you do have a terminal, the same decisions work there: `node <your-flow>/scripts/flow.mjs approve --by <you>`, `reject --reason "..."`, `suspend` and `unsuspend`.
@@ -122,7 +123,7 @@ vajra fixes both. It builds the graph **around you**, and **enforces** it.
 
 ## Highlights
 
-- **🛤️ Rails, not reminders.** Every generated skill carries `flow.mjs`, a zero-dependency runtime. It tracks which playbook owns the request and refuses exits the graph does not have. It runs each playbook's checks before any exit opens, and red checks route the run down the failure exit. Installed as lifecycle hooks, it blocks guarded irreversible commands until a human approves, limits edits to the paths the active playbook declares, and keeps the agent from touching its own run state, the skill and the hook settings.
+- **🛤️ Rails when you want them.** By default you get the graph only. When you choose rails, every generated skill carries `flow.mjs`, a zero-dependency runtime. It tracks which playbook owns the request and refuses exits the graph does not have. It runs each playbook's checks before any exit opens, and red checks route the run down the failure exit. Installed as lifecycle hooks, it blocks guarded irreversible commands until a human approves, limits edits to the paths the active playbook declares, and keeps the agent from touching its own run state, the skill and the hook settings.
 - **♻️ Reusable across repositories.** The skill holds your way of working and your domain, never one repository. Commands, paths, URLs and other values of one repository are bindings (`${test}`, `${code}/**`), declared in the skill's `bindings.md` and given per project in `.flow/<skill>/project.md`. The validator rejects literal rails values and warns on repository paths anywhere in the skill.
 - **🧩 No lock-in.** The generated skill is plain Agent Skills with spec-only frontmatter and no links outside itself. The runtime is a CLI any agent can run, and the hooks use the protocol current agents share (JSON in, a JSON deny out). One command installs them for Claude Code, Codex and GitHub Copilot (CLI, cloud agent and VS Code), and the three can share one repository in any install order.
 - **🎯 Fits your domain, not a preset.** There are no "web" or "robotics" packs. vajra builds a domain model for you, split into areas as finely as the graph needs. It uses ten cross-cutting facets (measured outcome, stand-in ladder, physical world, data mutation…) as a checklist. The validator flags any playbook whose steps or "Done when" name nothing real.
@@ -139,6 +140,8 @@ The skill format follows the Agent Skills specification exactly: `SKILL.md` fron
 </details>
 
 ## Rails, not reminders
+
+Rails are opt-in: a skill made with `rails: none` is the graph alone, and everything below applies once you choose a level.
 
 Graph engineering, as agent frameworks practice it, is a state machine. Code owns the transitions between states, and the model works inside each state. State is checkpointed, and the run is interrupted for a human, then resumed. vajra builds that model on files and on interfaces every coding agent already has. The agent drives the run through `flow.mjs`; the hooks see every shell and edit call, and let through only what the run allows.
 

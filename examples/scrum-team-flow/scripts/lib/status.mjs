@@ -1,6 +1,6 @@
 // What the agent is told about the run: the next move, the injected context and `flow status`.
 
-import { tag, RESOLVED, flowCmd } from "./env.mjs";
+import { tag, RESOLVED, flowCmd, railsLevel } from "./env.mjs";
 import { allowedExits } from "./run.mjs";
 import { askSuspend, awaitGate, awaitSuspend } from "./reply.mjs";
 
@@ -22,6 +22,10 @@ export function nextHint(node, run, root) {
 
 export function describe(g, state, root) {
   const text = describeState(g, state, root);
+  if (!state.suspended && !state.request && !(g.ok && railsLevel(g) === "advisory")) {
+    // The way out is always the user's: they ask in their own words, the agent records it.
+    return `${text}\n${tag} If the user asks you, in their own words, to take the rails off, run \`${flowCmd(root)} answer suspend\`.`;
+  }
   if (!state.request || state.suspended) return text;
   return `${text}\n${tag} Your request to suspend the rails so you can ${state.request.reason} waits for the user: ${awaitSuspend(flowCmd(root))}.`;
 }

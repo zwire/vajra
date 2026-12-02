@@ -24,7 +24,7 @@ Two inputs shape it: the **development style** (how uncertain the work is, how i
 
 The output is **reusable**: it names no repository. Commands, paths, URLs and every other value that differs between repositories are **bindings** (`${name}`), declared in the skill's `bindings.md` and given values per project in `.flow/<skill>/project.md`. The same skill can be copied into any project of the same kind; only the project file changes.
 
-The output runs **on rails**: every generated skill carries `scripts/flow.mjs`, a runtime that tracks the current playbook, refuses moves the graph does not allow, runs each playbook's checks, and interrupts at human gates until the human resumes it. It depends on no particular agent: it is a CLI, an MCP server, and a lifecycle hook for any agent that supports hooks.
+The output is **a graph first**; rails are opt-in. By default the generated skill is the graph the agent follows, with nothing enforced. When the user chooses it in the consult, it also runs **on rails**: `scripts/flow.mjs`, carried by every generated skill, tracks the current playbook, refuses moves the graph does not allow, runs each playbook's checks and interrupts at human gates, and its lifecycle hooks block what the user asked to block. It depends on no particular agent: it is a CLI, an MCP server, and a lifecycle hook for any agent that supports hooks.
 
 ## Choose the mode
 
@@ -46,7 +46,7 @@ When unclear, default to **Generate** if no generated skill exists in the projec
 4. **Topology follows the shape of the work.** Fan out only when the work splits into independent parts; keep sequential work sequential.
 5. **Fit the domain, never stop at the general case.** Build the domain model from the repository and the interview; use the facets as a checklist, not a template. Every step and "Done when" names the real tools, metrics and artifacts of this domain, and the real commands and paths through bindings. Physical safety rules win.
 6. **Reusable, never tied to one repository.** The skill holds the way of working and the domain; the project file holds this repository's values. No path, command, URL, branch name, project key or service threshold is written into the skill: write `${name}`, declare it in `bindings.md`, and put the value in `.flow/<skill>/project.md`. The validator rejects literal rails values and warns on repository paths in prose.
-7. **Rails over reminders.** Anything the graph depends on (exits, human gates, checks, irreversible commands, write limits) goes into frontmatter the runtime enforces, not only into prose.
+7. **Frontmatter over prose; enforcement by agreement.** Anything the graph depends on (exits, human gates, checks, irreversible commands, write limits) goes into frontmatter, not only into prose, so it can be enforced. Whether hooks enforce it is the user's choice in the consult: `rails: none` unless they choose more.
 8. **Validate before handing over.** Run `scripts/validate.mjs` on the generated skill (with `--project` for the project it was made in) and fix every error. Never hand over a skill that fails validation.
 9. **Write for the agent that will run it.** Generated files are operational instructions in English: imperative, concrete, no filler.
 

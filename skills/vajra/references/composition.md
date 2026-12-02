@@ -112,15 +112,16 @@ Use the diamond shape for fan-out: split → parallel workers → verify in a se
 
 ## 6. Lay the rails
 
-The generated skill runs on `scripts/flow.mjs` (copied from this skill). The runtime enforces what the frontmatter declares, so declare everything the profile and domain model call for. Prose a playbook asks the agent to remember is a rail only if it is also in the frontmatter.
+Declare in the frontmatter everything the profile and domain model call for (checks, writes, irreversible commands, exits), whatever the rails level: it is the graph's contract, and the runtime can enforce it only from there. How much of it is enforced is a separate choice.
 
-**Rails level** (`rails` axis), from the profile:
+**Rails level** (`rails` axis). Most users want the graph, not a guard: the default is `none`. Enforcement is the user's choice, made in the consult ([consult.md](../workflows/consult.md)): recommend a level from the profile, say in one line what it would block and what it costs (hooks that can refuse routine work, approvals that go through the chat), and keep `none` unless the user picks more.
 
-| Condition | `rails` |
-|---|---|
-| `failure_cost: regulated`, or `physical-world` with people nearby, or `autonomy: high` | `strict`: code edits need an active playbook |
-| Any `[irreversible]` step, or `failure_cost` `internal` or `customer` | `standard`: guarded commands, human-only approvals, write limits, stop nudges |
-| `failure_cost: throwaway` and no irreversible step | `advisory`: state is tracked and injected; nothing is blocked |
+| Level | What it adds | Recommend it when |
+|---|---|---|
+| `none` | Nothing: the router tells the agent to follow the playbooks and ask at human gates; no hooks are installed | Default |
+| `advisory` | Hooks inject the run state; nothing is blocked | The user wants reminders of where the run is |
+| `standard` | Guarded irreversible commands, approvals recorded from the user's reply, write limits, stop nudges | Irreversible steps the user wants a hard stop in front of |
+| `strict` | Also: code edits need an active playbook | `failure_cost: regulated`, `physical-world` with people nearby, or unattended runs (`autonomy: high`) |
 
 **Per playbook**:
 

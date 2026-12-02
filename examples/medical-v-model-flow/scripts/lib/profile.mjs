@@ -64,12 +64,15 @@ export function checkComposition(profile, skillFm, nodes, err, warn) {
   }
   const facets = new Set(Array.isArray(profile.facets) ? profile.facets : []);
   const rails = profile.rails;
-  if (rails && rails !== "advisory") {
+  if (rails && rails !== "advisory" && rails !== "none") {
     if (facets.has("physical-world")) for (const n of list) if (!n.writes) warn(`playbooks/${n.id}.md`, "declares no `writes`, so it may edit any file, the safety limits included; list the paths it edits, or `writes: []` if it edits none");
     for (const n of list) if (n.irreversibleSteps > 0 && n.guards.length === 0) warn(`playbooks/${n.id}.md`, "has [irreversible] steps but declares no `irreversible` command patterns, so the hooks cannot block them");
   }
   if (profile.hardware && profile.hardware !== "none" && !facets.has("physical-world")) warn(where, `hardware is ${profile.hardware} but facets lack physical-world`);
-  if (facets.has("physical-world") && rails === "advisory") warn(where, "physical-world needs rails: standard or strict");
+  if (facets.has("physical-world") && (rails === "advisory" || rails === "none")) warn(where, "physical-world needs rails: standard or strict");
+  // Graph only is a choice the user makes; with irreversible steps, make sure they made it knowingly.
+  const unguarded = list.filter((n) => n.irreversibleSteps > 0).length;
+  if (rails === "none" && unguarded) warn(where, `rails: none, so nothing blocks the [irreversible] steps of ${unguarded} playbook${unguarded > 1 ? "s" : ""}; confirm that with the user and record it under Composition notes, or agree a rails level`);
   if (profile.failure_cost === "regulated" && rails && rails !== "strict") warn(where, "failure_cost is regulated; use rails: strict");
   if (["test-after", "tdd", "formal"].includes(profile.verification)) {
     for (const n of list) {

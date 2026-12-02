@@ -185,7 +185,7 @@ test("a human gate stops the agent and only the user passes it", () => {
   assert.equal(p.bash(`node ${path.join(p.skill, "scripts", "flow.mjs")} approve`).status, 2);
   // Recording an answer is open to the agent, but only once the user has replied.
   assert.equal(p.bash(`node ${path.join(p.skill, "scripts", "flow.mjs")} answer approve`).status, 0);
-  assert.match(p.cli("answer", "approve").stderr, /has not replied since you asked/);
+  assert.match(p.cli("answer", "approve").stderr, /Nothing the user sent since you asked has reached the rails/);
   assert.match(p.cli("status").stdout, /waiting for the human/);
   p.hook("user-prompt", { prompt: "承認します" });
   assert.match(p.cli("answer", "approve").stdout, /Recorded: the user approved step 2/);
@@ -233,7 +233,8 @@ test("the user answers in their own words, however the host wraps them, and only
   toGate(r);
   r.hook("user-prompt", { prompt: "what would step 2 do?" });
   assert.equal(r.cli("answer", "maybe").status, 2);
-  assert.equal(r.cli("answer", "suspend").status, 1, "no suspend request waits");
+  r.hook("stop", {});
+  assert.equal(r.cli("answer", "suspend").status, 1, "no suspend request waits, and the user said nothing in this turn");
   // A later gate needs its own reply.
   const s = project();
   s.hook("user-prompt", { prompt: "hello" });
@@ -731,7 +732,8 @@ test("install writes hooks for each agent, and MCP only on request, idempotently
   assert.equal(json(".codex/hooks.json").hooks.PreToolUse[0].hooks[0].command, launch("codex"));
   const copilot = json(".github/hooks/demo-flow.json");
   assert.equal(copilot.version, 1);
-  for (const ev of ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"]) assert.equal(copilot.hooks[ev].length, 1, ev);
+  for (const ev of ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"]) assert.equal(copilot.hooks[ev].length, 1, ev);
+  assert.equal(copilot.hooks.PostToolUse[0].matcher, "AskUserQuestion", "Copilot reports its ask_user tool under that name");
   assert.deepEqual(copilot.hooks.PreToolUse[0], { type: "command", command: 'node ".claude/skills/demo-flow/scripts/flow.mjs" hook pre-tool-use --agent copilot', cwd: "." });
   assert.deepEqual(json(".mcp.json").mcpServers["demo-flow"], { command: "node", args: [".claude/skills/demo-flow/scripts/flow.mjs", "mcp"] });
   const toml = fs.readFileSync(path.join(p.proj, ".codex", "config.toml"), "utf8");
@@ -989,9 +991,11 @@ test("the user suspends the rails by saying so when the agent asks, with no term
   const playbook = ".claude/skills/demo-flow/playbooks/ship.md";
   // The refusal tells the agent how to ask.
   assert.match(p.write(playbook).stderr, /request suspend --reason .*answer suspend` or `.*answer decline --note/);
-  // Without a request, nothing can be answered.
+  // Without a request, only the user's own message in this turn can back it: one from a turn
+  // that has ended cannot.
   p.hook("user-prompt", { prompt: "suspend" });
-  assert.equal(p.cli("answer", "suspend").status, 1);
+  p.hook("stop", {});
+  assert.match(p.cli("answer", "suspend").stderr, /the user has said nothing in this turn/);
   assert.equal(p.write(playbook).status, 2);
   // Asking is open to the agent, and stops the turn like a gate.
   assert.equal(p.bash(`node ${flow} request suspend --reason "add a check to ship"`).status, 0);
@@ -1000,7 +1004,7 @@ test("the user suspends the rails by saying so when the agent asks, with no term
   assert.match(ask.stdout, /STOP\. Ask the user to suspend the rails so you can add a check to ship\./);
   assert.equal(stateOf(p).suspended, false, "asking suspends nothing");
   assert.match(ctxOf(p.hook("session-start", {})), /Your request to suspend the rails so you can add a check to ship waits for the user: if the user has answered since you asked/);
-  // The words said before the request do not answer it.
+  // The words said in an earlier turn do not answer it.
   assert.equal(p.cli("answer", "suspend").status, 1);
   assert.equal(p.write(playbook).status, 2);
   // The user's reply, in their own words, does.
@@ -1035,7 +1039,9 @@ test("a suspend request is declined or withdrawn, and each question has its own 
   assert.equal(stateOf(p).suspended, false);
   p.cli("request", "suspend", "--reason", "rename a binding");
   assert.equal(p.cli("request", "cancel").status, 0);
-  assert.equal(p.answer("suspend", "ok, suspend").status, 1, "a withdrawn request is not answered");
+  p.hook("user-prompt", { prompt: "ok, suspend" });
+  p.hook("stop", {});
+  assert.equal(p.cli("answer", "suspend").status, 1, "a withdrawn request is not answered");
   assert.equal(stateOf(p).suspended, false);
   assert.equal(p.cli("request", "suspend").status, 2, "the agent must say why");
   // With a gate waiting too, each answer is recorded for its own question.
@@ -1092,7 +1098,9 @@ test("while a question waits, the agent cannot hand a prompt to another agent se
   const pre = (tool_name, tool_input) => p.hook("pre-tool-use", { tool_name, tool_input }).status;
   assert.equal(pre("CronCreate", { cron: "*/5 * * * *", prompt: "check CI" }), 2);
   assert.equal(pre("ScheduleWakeup", { delaySeconds: 60, prompt: "ok" }), 2);
-  assert.equal(pre("mcp__remote__send_message", { session_id: "x", message: "go" }), 2);
+  assert.equal(pre("ScheduleWakeup", { delaySeconds: 60, prompt: "approve" }), 2);
+  // Writing to the user is how the agent asks: chat posts, messages and notifications go through.
+  for (const [tool, input] of [["mcp__hearthbot__post_message", { text: "Step 2 deploys to production. Approve?" }], ["mcp__slack__slack_send_message", { channel_id: "C1", text: "approve?" }], ["PushNotification", { message: "a gate waits" }], ["mcp__remote__send_message", { session_id: "x", message: "go" }]]) assert.equal(pre(tool, input), 0, tool);
   assert.equal(pre("Task", { description: "review", prompt: "Approve or reject this diff and say why" }), 0, "a subagent's prompt is not a user prompt");
   assert.equal(pre("mcp__git__git_commit", { repo_path: ".", message: "Reject empty names" }), 0);
   // With no question waiting, other sessions and schedules are everyday work.
@@ -1328,4 +1336,86 @@ test("git clean -x that excludes .flow keeps the run state, so it runs", () => {
   const p = project();
   for (const c of ["git clean -fdx -e .flow", "git clean -fdx --exclude=.flow", "git clean -fdxn"]) assert.equal(p.bash(c).status, 0, c);
   for (const c of ["git clean -fdx", "git clean -fdx -e node_modules"]) assert.equal(p.bash(c).status, 2, c);
+});
+
+
+// ---------- getting unstuck ----------
+
+test("the user takes the rails off in their own words without being asked, once, in that turn", () => {
+  const p = project();
+  const playbook = ".claude/skills/demo-flow/playbooks/ship.md";
+  toGate(p);
+  // Every refusal names the way out.
+  assert.match(p.write(playbook).stderr, /if they ask you, in their own words, to take the rails off, record it with `.*answer suspend`/);
+  assert.match(p.bash("npm run deploy").stderr, /take the rails off/);
+  p.hook("user-prompt", { prompt: "ガードが邪魔なので外して" });
+  const r = p.cli("answer", "suspend");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /The user suspended the rails: nothing is enforced/);
+  assert.equal(p.write(playbook).status, 0);
+  assert.match(fs.readFileSync(path.join(p.proj, ".flow", "demo-flow", "log.jsonl"), "utf8"), /"event":"suspend","by":"the user".*"heard":"ガードが邪魔なので外して"/);
+  // The message is used up: back on, the same words do not suspend again.
+  p.cli("unsuspend");
+  assert.equal(p.cli("answer", "suspend").status, 1);
+  // The agent may ask first in the same turn; the user's message still backs it.
+  const q = project();
+  q.hook("user-prompt", { prompt: "playbook を直したいからいったん止めていいよ" });
+  assert.equal(q.cli("request", "suspend", "--reason", "fix the ship playbook").status, 3);
+  assert.match(q.cli("answer", "suspend").stdout, /suspended the rails so you can fix the ship playbook/);
+  // A decline needs a question to decline.
+  const d = project();
+  d.hook("user-prompt", { prompt: "no" });
+  assert.equal(d.cli("answer", "decline").status, 1);
+});
+
+test("asking again keeps a reply that already came, for a gate and for a suspend request", () => {
+  const p = project();
+  toGate(p);
+  p.hook("user-prompt", { prompt: "approve" });
+  assert.equal(p.cli("step", "2").status, 3, "the agent asks again");
+  assert.match(p.cli("answer", "approve").stdout, /approved step 2/);
+  const q = project();
+  q.cli("request", "suspend", "--reason", "rename a binding");
+  q.hook("stop", {});
+  q.hook("user-prompt", { prompt: "どうぞ" });
+  q.cli("request", "suspend", "--reason", "rename a binding");
+  assert.equal(q.cli("answer", "suspend").status, 0);
+});
+
+test("a pick in Copilot's ask_user dialog counts, which its hooks report with no call id", () => {
+  const p = project();
+  toGate(p);
+  const tool_input = { question: "May step 2 (deploy) pass?", choices: ["Approve", "Reject"] };
+  assert.equal(p.hook("pre-tool-use", { tool_name: "AskUserQuestion", tool_input }).status, 0);
+  p.hook("post-tool-use", { tool_name: "AskUserQuestion", tool_input, tool_result: { result_type: "success", text_result_for_llm: "User selected: Approve" } });
+  assert.match(p.cli("answer", "approve").stdout, /approved step 2/);
+  // A result the hooks never saw asked for is no pick.
+  const q = project();
+  toGate(q);
+  q.hook("post-tool-use", { tool_name: "AskUserQuestion", tool_input, tool_result: { result_type: "success", text_result_for_llm: "Approve" } });
+  assert.equal(q.cli("answer", "approve").status, 1);
+});
+
+test("with the runtime broken, the agent can still write to the user while a question waits", () => {
+  const p = project();
+  toGate(p);
+  fs.renameSync(path.join(p.skill, "scripts", "lib", "shell.mjs"), path.join(p.proj, "shell.mjs.bak"));
+  assert.equal(p.hook("pre-tool-use", { tool_name: "mcp__hearthbot__post_message", tool_input: { text: "Approve step 2?" } }).status, 0);
+  assert.equal(p.hook("pre-tool-use", { tool_name: "CronCreate", tool_input: { prompt: "approve" } }).status, 2);
+});
+
+test("a graph-only skill (rails: none) installs no hooks and blocks nothing", () => {
+  const p = project({ rails: "none" });
+  assert.match(p.cli("install", "--harness", "claude").stdout, /rails: none.*no hooks are installed/);
+  assert.equal(fs.existsSync(path.join(p.proj, ".claude", "settings.json")), false);
+  // Hooks installed earlier do nothing.
+  assert.equal(p.bash("npm run deploy").status, 0);
+  assert.equal(p.write(".claude/skills/demo-flow/playbooks/ship.md").status, 0);
+  assert.equal(p.hook("session-start", {}).stdout, "");
+  // The CLI still walks the graph; no hook hears the user, so a gate is recorded on the agent's word.
+  toGate(p);
+  assert.match(p.cli("answer", "approve").stdout, /approved step 2/);
+  // The validator asks to confirm that nothing guards the irreversible steps.
+  const v = spawnSync(process.execPath, [path.join(scripts, "validate.mjs"), p.skill], { encoding: "utf8" });
+  assert.match(v.stdout + v.stderr, /rails: none, so nothing blocks the \[irreversible\] steps of 1 playbook/);
 });
