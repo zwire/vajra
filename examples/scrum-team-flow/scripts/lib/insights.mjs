@@ -1,0 +1,88 @@
+// What the run log says about the skill itself: where runs skip steps, fail checks, go back, get
+// abandoned or redone, and which gates never stop anything. Counted, never judged by a model, so it
+// works the same in every agent. It counts from the last `flow record evolve` on, so a change made in
+// Evolve starts with a clean slate. Evolve turns the signals into the smallest change to the graph.
+
+import fs from "node:fs";
+import path from "node:path";
+
+const MIN_RUNS = 3; // below this a rate says nothing
+const QUIET_GATE = 8; // a gate approved this many times in a row, never rejected
+
+export function readEvents(st) {
+  const file = path.join(st.dir, "log.jsonl");
+  if (!fs.existsSync(file)) return [];
+  const all = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const last = all.map((e) => e.event).lastIndexOf("evolve");
+  return all.slice(last + 1);
+}
+
+const bump = (m, k, v = 1) => m.set(k, (m.get(k) || 0) + v);
+
+export function analyze(g, events) {
+  const visits = new Map(), skips = new Map(), why = new Map(), checked = new Map(), failed = new Map();
+  const back = new Map(), abandoned = new Map(), rework = new Map(), rejected = new Map(), approved = new Map();
+  const notes = [];
+  const at = new Map(); // run → the playbook it is in
+  let blocked = 0, runs = 0;
+  const isFailExit = (from, to) => (g.nodes.get(from)?.exits || []).some((e) => e.to === to && e.on === "fail");
+  for (const e of events) {
+    const pb = e.playbook || at.get(e.run);
+    switch (e.event) {
+      case "start": runs++; at.set(e.run, e.playbook); bump(visits, e.playbook); break;
+      case "skip": bump(skips, `${pb}#${e.step}`); why.set(`${pb}#${e.step}`, [...(why.get(`${pb}#${e.step}`) || []), e.text].slice(-2)); break;
+      case "finish": bump(checked, pb); if ((e.checks || []).some((c) => c.code !== 0)) bump(failed, pb); break;
+      case "exit":
+        if (typeof e.checks === "boolean") { bump(checked, e.from); if (!e.checks) bump(failed, e.from); }
+        if (isFailExit(e.from, e.to)) bump(back, `${e.from}→${e.to}`);
+        if (g.nodes.has(e.to)) { at.set(e.run, e.to); bump(visits, e.to); }
+        break;
+      case "abandon": bump(abandoned, pb); break;
+      case "rework": bump(rework, pb || "(no run)"); notes.push(`rework in ${pb || "no run"}: ${e.note}`); break;
+      case "note": notes.push(`note in ${pb || "no run"}: ${e.note}`); break;
+      case "reject": bump(rejected, `${pb}#${e.step}`); break;
+      case "approve": bump(approved, `${pb}#${e.step}`); break;
+      case "block-tool": blocked++; break;
+    }
+  }
+  const signals = [], keys = [];
+  const add = (key, text) => { keys.push(key); signals.push(text); };
+  for (const [k, n] of skips) {
+    const [pb, step] = k.split("#");
+    const of = visits.get(pb) || 0;
+    if (of >= MIN_RUNS && n * 2 >= of) add(`skip:${k}`, `${pb} step ${step} was skipped in ${n} of ${of} runs (${why.get(k).join("; ")}): drop it, or say when it applies.`);
+  }
+  for (const [pb, n] of failed) {
+    const of = checked.get(pb);
+    if (n >= 2 && n * 3 >= of) add(`checks:${pb}`, `${pb}'s checks failed in ${n} of ${of} runs: add the step or evidence where the failure comes in.`);
+  }
+  for (const [k, n] of back) if (n >= 2) add(`back:${k}`, `Runs went back ${k.replace("→", " to ")} ${n} times: catch it earlier in the first playbook.`);
+  for (const [pb, n] of abandoned) if (n >= 2) add(`abandon:${pb}`, `${pb} was abandoned in ${n} runs: check its route and its Done when.`);
+  for (const [pb, n] of rework) if (n >= 2) add(`rework:${pb}`, `The user asked to redo work from ${pb} ${n} times: its Done when misses what they expect.`);
+  for (const [k, n] of rejected) if (n >= 2) add(`rejected:${k}`, `The gate at ${k.replace("#", " step ")} was rejected ${n} times: what it asks is often not ready.`);
+  for (const [k, n] of approved) if (n >= QUIET_GATE && !rejected.has(k)) add(`quiet:${k}`, `The gate at ${k.replace("#", " step ")} was approved all ${n} times: it may guard nothing. Making it a plain step loosens enforcement, so only the user decides.`);
+  if (blocked >= 3) add("blocked", `The hooks blocked ${blocked} tool calls: review the enforcement (flow log --summary).`);
+  return { runs, events: events.length, since: events[0]?.at, visits, signals, keys, notes: notes.slice(-5) };
+}
+
+export function insightsText(g, st) {
+  const a = analyze(g, readEvents(st));
+  if (!a.events) return "No runs recorded since the last change. Runs are recorded by flow start (on rails) or flow record (without rails).";
+  return [
+    `Since ${a.since}: ${a.runs} runs; playbooks entered: ${[...a.visits].map(([pb, n]) => `${pb} ${n}`).join(", ") || "none"}.`,
+    a.signals.length ? "Signals:" : `No signals yet (a rate needs at least ${MIN_RUNS} runs of a playbook).`,
+    ...a.signals.map((s) => `  - ${s}`),
+    ...(a.notes.length ? ["What the agent noted:", ...a.notes.map((n) => `  - ${n}`)] : []),
+  ].join("\n");
+}
+
+// One line for the agent when a run ends with a signal it has not heard of yet. A signal whose
+// count only grew is not news, so the agent does not ask the user again after every run.
+export function insightsHint(g, st, state) {
+  let a;
+  try { a = analyze(g, readEvents(st)); } catch { return ""; }
+  const heard = new Set(state.insightsHinted || []);
+  if (!a.keys.some((k) => !heard.has(k))) return "";
+  state.insightsHinted = [...new Set([...heard, ...a.keys])];
+  return `The run log shows ${a.signals.length} signal${a.signals.length > 1 ? "s" : ""} that this workflow could improve (\`flow insights\`). When this task is done, offer the user a review in vajra Evolve, with your choice dialog where you have one (Review now / Later). Do not change the skill unless they agree.`;
+}

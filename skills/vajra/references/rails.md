@@ -93,7 +93,7 @@ The level is the user's choice when the skill is made, `none` unless they choose
 | Stopping mid-playbook bounced once per state of progress | | | ✓ | ✓ |
 | Edits blocked when no playbook is active | | | | ✓ |
 
-The level can change at any time while the skill is in use ([evolve.md](../workflows/evolve.md#change-the-enforcement-in-use)). `flow install` follows it: above `none` it writes the hooks, and at `none` it removes this skill's hooks and writes only the project file. Hooks left installed at `none` do nothing. Gates answered through the CLI are recorded on the agent's word, since no hook hears the user.
+The level can change at any time while the skill is in use ([evolve.md](../workflows/evolve.md#change-the-enforcement-in-use)). `flow install` follows it: above `none` it writes the hooks, and at `none` it removes this skill's hooks and writes only the project file. Hooks left installed at `none` do nothing. Gates answered through the CLI are recorded on the agent's word, since no hook hears the user. At `none` the router has the agent record each run with `flow record` (start, skipped steps, exit, redo), which only appends to the log, so `flow insights` can show where the workflow could improve at every level.
 
 ## Installing
 

@@ -1670,3 +1670,91 @@ test("a pick in Codex's request_user_input dialog counts, known by its shape", (
   q.hook("post-tool-use", { tool_name: "request_user_input", tool_use_id: "c2", tool_input, tool_response: JSON.stringify({ answers: {} }) });
   assert.equal(q.cli("answer", "approve").status, 1);
 });
+
+test("without rails the agent records a run by hand, and recording never refuses", () => {
+  const p = project({ rails: "none" });
+  const ok = (...a) => { const r = p.cli("record", ...a); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  assert.match(ok("skip", "1", "--why", "x"), /No run is being recorded/);
+  assert.match(ok("start", "spike", "--request", "try it"), /Recorded: a run in spike/);
+  assert.match(ok("skip", "1", "--why", "no scratch needed"), /step 1 of spike skipped/);
+  assert.match(ok("exit", "ship"), /spike → ship/);
+  assert.match(ok("exit", "end", "--checks", "pass"), /ship → end/);
+  assert.match(ok("start", "nowhere", "--request", "x"), /no playbook "nowhere"; recorded as given/);
+  assert.match(ok("rework", "--note", "the user wanted the notes shorter"), /Recorded: rework/);
+  assert.match(ok("frobnicate"), /usage: flow record start/);
+  const log = fs.readFileSync(path.join(p.proj, ".flow", "demo-flow", "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(log.map((e) => e.event), ["start", "skip", "exit", "exit", "start", "rework"]);
+  assert.equal(log[1].playbook, "spike");
+  assert.equal(log[3].from, "ship", "the run moved on to ship");
+  assert.equal(log[5].playbook, "nowhere");
+  // A graph that does not load still records.
+  fs.writeFileSync(path.join(p.skill, "playbooks", "ship.md"), "broken");
+  assert.equal(p.cli("record", "note", "--note", "ship would not load").status, 0);
+});
+
+test("on rails, flow start and exit record the run; flow record adds only rework, notes and evolve", () => {
+  const p = project();
+  assert.match(p.cli("record", "start", "spike", "--request", "x").stdout, /runs on rails.*nothing was recorded/);
+  p.cli("start", "spike", "--request", "x");
+  assert.match(p.cli("record", "note", "--note", "step 1 did not fit").stdout, /Recorded: note/);
+  const last = fs.readFileSync(path.join(p.proj, ".flow", "demo-flow", "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).at(-1);
+  assert.equal(last.playbook, "spike", "a note belongs to the active run's playbook");
+});
+
+test("insights count where runs skip, fail and go back, hint once when they change, and restart after evolve", () => {
+  const p = project({ rails: "none" });
+  assert.match(p.cli("insights").stdout, /No runs recorded/);
+  // A run: spike, then ship; a failing ship goes back to spike, which then ends.
+  const run = (skip, checks) => {
+    p.cli("record", "start", "spike", "--request", "r");
+    if (skip) p.cli("record", "skip", "1", "--why", "already known");
+    p.cli("record", "exit", "ship");
+    if (checks === "fail") p.cli("record", "exit", "spike", "--checks", "fail");
+    return p.cli("record", "exit", "end", ...(checks === "fail" ? [] : ["--checks", checks])).stdout;
+  };
+  assert.doesNotMatch(run(true, "pass"), /signal/);
+  assert.doesNotMatch(run(true, "pass"), /signal/);
+  assert.match(run(true, "fail"), /The run log shows 1 signal that this workflow could improve.*offer the user a review in vajra Evolve.*Do not change the skill unless they agree/s);
+  const s = p.cli("insights").stdout;
+  assert.match(s, /3 runs; playbooks entered: spike 4, ship 3/);
+  assert.match(s, /spike step 1 was skipped in 3 of 4 runs \(already known; already known\): drop it, or say when it applies/);
+  // The same signals do not hint again; a run that changes them does.
+  assert.doesNotMatch(run(true, "pass"), /signal/);
+  assert.match(run(false, "fail"), /shows 3 signals/);
+  const t = p.cli("insights").stdout;
+  assert.match(t, /ship's checks failed in 2 of 5 runs/);
+  assert.match(t, /Runs went back ship to spike 2 times/);
+  // After an Evolve change, insights start over.
+  assert.match(p.cli("record", "evolve", "--note", "made spike step 1 conditional").stdout, /count from this change on/);
+  assert.match(p.cli("insights").stdout, /No runs recorded since the last change/);
+});
+
+test("on rails, a run that ends brings the hint, and gates approved every time are named for the user to judge", () => {
+  const p = project();
+  for (let i = 0; i < 8; i++) {
+    toGate(p);
+    p.answer("approve", "ok");
+    p.cli("step", "3", "--skip", "nothing to deploy");
+    fs.writeFileSync(path.join(p.proj, "ok.txt"), "");
+    p.cli("finish", "--evidence", "done");
+    const r = p.cli("exit", "end", "--because", "deployed");
+    if (i === 7) assert.match(r.stdout, /The run log shows/);
+  }
+  const s = p.cli("insights").stdout;
+  assert.match(s, /The gate at ship step 2 was approved all 8 times: it may guard nothing\. .*only the user decides/);
+  assert.match(s, /ship step 3 was skipped in 8 of 8 runs/);
+});
+
+test("the hooks let the agent record and read insights in every shell, whatever the note says", () => {
+  const p = project();
+  p.cli("install", "--harness", "claude");
+  const f = "node .claude/skills/demo-flow/scripts/flow.mjs";
+  for (const cmd of [`${f} insights`, `${f} record note --note reject`, `${f} record rework --note "they said approve was wrong"`, `${f} record evolve --note "dropped step 3"`]) {
+    assert.equal(p.bash(cmd).status, 0, cmd);
+    assert.equal(p.hook("pre-tool-use", { tool_name: "PowerShell", tool_input: { command: cmd } }).status, 0, `PowerShell: ${cmd}`);
+  }
+  // Human-only commands stay blocked, also next to a record.
+  assert.equal(p.bash(`${f} record note --note x; ${f} approve`).status, 2);
+  assert.equal(p.bash(`${f} approve --note record`).status, 2);
+  assert.equal(p.hook("pre-tool-use", { tool_name: "PowerShell", tool_input: { command: `${f} record note --note x; ${f} approve` } }).status, 2);
+});

@@ -85,10 +85,11 @@ node <your-flow>/scripts/flow.mjs install --harness claude,codex,copilot,antigra
 | Let the agent change the workflow itself (a playbook, the project's values, vajra Evolve) | When the agent asks to suspend the rails and says what it will change, tap a choice or answer in your own words. It turns them back on when it is done |
 | Get the rails out of your way | Say so in your own words ("take the guard off for now"). The agent records it at once, no question first, and turns them back on when you want |
 | See where the run is, or what happened | Ask the agent; it runs `flow status` and `flow log` |
+| Improve the workflow from how it has been used | Nothing to start: when a run ends and the log shows something new (a step skipped in most runs, checks that keep failing, work you asked to redo), the agent offers a review. Tap Review now and it proposes the smallest change in Evolve, grounded in `flow insights`; nothing changes without your yes |
 
 Every decision is a question the agent puts to you, so a phone is enough, including for an agent running in the cloud. Where the agent has a choice dialog (Claude Code's AskUserQuestion, Copilot's ask_user, Codex's request_user_input, Antigravity's ask_question) you tap a choice; otherwise, or whenever you prefer, you answer in your own words. The agent records what you meant. With rails on, the rails accept it only once you have replied since the question was asked: they never parse your wording or the host's message format, and the agent cannot answer for you. Once you have answered, you are not asked again. With the optional MCP server, clients that support elicitation show the choices as a dialog. If you do have a terminal, the same decisions work there: `node <your-flow>/scripts/flow.mjs approve --by <you>`, `reject --reason "..."`, `suspend` and `unsuspend`.
 
-The agent's side (`flow start`, `step`, `finish`, `exit`) is written into your skill's `SKILL.md`, so you never type it. Your repository's commands and paths live in `.flow/your-flow/project.md`; commit it. Run state and history live next to it; commit them for an audit trail or ignore `.flow/*/state.json`, `log.jsonl` and `runs/`.
+The agent's side (`flow start`, `step`, `finish`, `exit` on rails, or a few `flow record` lines without them) is written into your skill's `SKILL.md`, so you never type it. Your repository's commands and paths live in `.flow/your-flow/project.md`; commit it. Run state and history live next to it; commit them for an audit trail or ignore `.flow/*/state.json`, `log.jsonl` and `runs/`.
 
 To reuse the skill in another repository of the same kind, copy the skill and run `flow.mjs install --harness ...` there: besides the hooks, it writes a `project.md` skeleton listing every binding the skill needs (an existing one is never overwritten). Fill in the values. Until every one is set, runs refuse to start, and guarded commands whose binding is empty are not recognized, so the hooks cannot block them yet; the session is told so.
 
@@ -100,7 +101,7 @@ vajra runs **only when you invoke it**. What you ask for picks the mode:
 |---|---|---|
 | **Generate** | "Make me a workflow: …" | Infers your style profile and domain model, grills you (including how much to enforce), composes the graph, writes and validates the skill, dry-runs it, and installs hooks for your agents only if you chose rails |
 | **Consult** | "What workflow do I need for …? Don't generate yet." | Runs only the grilling session and recommends a workflow |
-| **Evolve** | "We keep skipping the review; update your-flow." / "The hooks get in the way; review what your-flow enforces." | Applies the smallest change to a generated skill after a retro, a phase shift, or a change in risk or domain. Enforcement can be raised, lowered or removed at any time, from what the run log shows the rails did |
+| **Evolve** | "We keep skipping the review; update your-flow." / "The hooks get in the way; review what your-flow enforces." | Applies the smallest change to a generated skill after a retro, a phase shift, a change in risk or domain, or signals from its run log (`flow insights`). Enforcement can be raised, lowered or removed at any time, from what the run log shows the rails did |
 | **Inspect** | "Show me your-flow's graph and what it enforces." | Explains, renders or audits a generated skill and its rails |
 
 ## Why
@@ -119,7 +120,7 @@ vajra fixes both. It builds the graph **around you**, and **enforces** as much o
 | Following it | The honor system | The graph by default; when you choose rails, a runtime that refuses illegal moves and hooks that block what the graph forbids |
 | Human approval | "Ask the user first" in prose | With rails, only a message or pick from the human passes a gate; the agent cannot approve itself |
 | Correctness | Read it and hope | Graph-checked: no dead ends, no trap cycles, no skipped gates |
-| Over time | Drifts until abandoned | Evolves after retros and phase shifts, with a recorded history and an audit log |
+| Over time | Drifts until abandoned | Learns from its run log: offers a review when runs skip, fail or get redone, and evolves after retros and phase shifts, with a recorded history |
 
 ## Highlights
 
@@ -130,7 +131,7 @@ vajra fixes both. It builds the graph **around you**, and **enforces** as much o
 - **🔥 It grills you before it builds, lightly.** It asks short rounds of choices, each pre-set to a recommendation, through your agent's own question tool, a one-page form, or plain text. It pushes back on process you would never run and on safeguards you forgot.
 - **🧪 → 🏭 Exploration that can graduate.** Work is labeled `throwaway`, `tracer` or `hardened`. A label rises only through a gate that declares the raise, and spike code is rebuilt instead of promoted. Throwaway playbooks declare `writes` limited to their scratch paths, and the hooks hold edits to them.
 - **✅ Machine-checked.** The validator checks the graph, the gates, the rails and the domain fit, and whether the graph matches your profile.
-- **🔁 Evolves with you.** Retros and phase shifts go through Evolve mode, which applies the smallest change to the graph. Every run is logged in `.flow/`, so you can see where the workflow actually hurts.
+- **🔁 Learns from use.** Every run is logged in `.flow/`, with rails or without (`flow record` only appends and never blocks). `flow insights` counts, without a model, where runs skip steps, fail checks, go back, get abandoned or redone, and which gates never stop anything. When a run ends with a new signal, the agent offers a review, and Evolve applies the smallest change to the graph once you agree. Retros and phase shifts go through Evolve the same way.
 
 <details>
 <summary>Why there are no "Works with" caveats for a single agent</summary>
