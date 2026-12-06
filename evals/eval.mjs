@@ -4,6 +4,7 @@
 // Usage:
 //   node evals/eval.mjs prompt <case.json> <out-dir>   print the generation prompt for an agent
 //   node evals/eval.mjs check  <case.json> <skill-dir> [--json]   validate and assert expectations
+//   node evals/eval.mjs field  <export.json>...         sum up field exports (flow insights --export)
 //
 // A case describes a declaration and what any good generated skill must satisfy. Assertions are
 // structural (profile values, promotion gates, lifecycles, rails, domain fit), never exact
@@ -46,7 +47,7 @@ function matches(actual, want) {
 }
 
 export function check(c, dir) {
-  const r = validateSkill(dir);
+  const r = validateSkill(dir, { walks: true });
   const results = [];
   const add = (name, pass, detail) => results.push({ name, pass, detail });
   const e = c.expect || {};
@@ -92,6 +93,10 @@ export function check(c, dir) {
     const generic = r.warnings.filter((w) => /names no concrete|in this domain's terms|Domain model/.test(w));
     add("speaks the domain's language (no domain-fit warnings)", generic.length === 0, generic.join("; "));
   }
+  if (e.walks) {
+    const n = r.walks || 0;
+    add("saves its dry run as walk evals, and they still walk", n > 0 && !r.errors.some((x) => x.startsWith("evals/walks.json")), n ? r.errors.filter((x) => x.startsWith("evals/walks.json")).join("; ") : "no evals/walks.json");
+  }
   if (e.runtime) {
     const missing = r.warnings.filter((w) => /runtime|scripts\/flow\.mjs/.test(w));
     add("carries the runtime and drives runs through it", missing.length === 0, missing.join("; "));
@@ -99,9 +104,32 @@ export function check(c, dir) {
   return { id: c.id, pass: results.every((x) => x.pass), results, warnings: r.warnings };
 }
 
+// Field exports from generated skills in use, shared by their users: which playbooks (by id, which
+// is the blueprint's when the skill kept it) lose steps to skipping, get abandoned or redone, and
+// which lessons keep coming back. Read it before changing a blueprint.
+export function field(exports) {
+  const by = new Map();
+  for (const x of exports) for (const p of x.playbooks || []) {
+    const t = by.get(p.id) || { skills: 0, entered: 0, abandoned: 0, reworks: 0, repeats: 0, skipped: {} };
+    t.skills++; t.entered += p.entered || 0; t.abandoned += p.abandoned || 0; t.reworks += p.reworks || 0;
+    t.repeats += (p.lessons || []).filter((l) => l.again >= 2).length;
+    for (const [n, k] of Object.entries(p.skipped || {})) t.skipped[n] = (t.skipped[n] || 0) + k;
+    by.set(p.id, t);
+  }
+  const rows = [...by].sort((a, b) => b[1].entered - a[1].entered).map(([id, t]) => {
+    const skips = Object.entries(t.skipped).filter(([, k]) => t.entered && k * 2 >= t.entered).map(([n, k]) => `step ${n} ${k}/${t.entered}`);
+    return `${id.padEnd(28)} skills ${t.skills}, runs ${t.entered}, abandoned ${t.abandoned}, redone ${t.reworks}, repeating lessons ${t.repeats}${skips.length ? `; mostly skipped: ${skips.join(", ")}` : ""}`;
+  });
+  return [`${exports.length} exports, ${exports.reduce((s, x) => s + (x.runs || 0), 0)} runs, ${exports.reduce((s, x) => s + (x.evolves || 0), 0)} Evolve changes`, ...rows].join("\n");
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const [cmd, caseFile, dir] = process.argv.slice(2);
+  if (cmd === "field") {
+    console.log(field(process.argv.slice(3).filter((a) => !a.startsWith("--")).map(loadCase)));
+    process.exit(0);
+  }
   if (!["prompt", "check"].includes(cmd) || !caseFile || !dir) {
     console.error("usage: node evals/eval.mjs prompt|check <case.json> <dir> [--json]");
     process.exit(2);

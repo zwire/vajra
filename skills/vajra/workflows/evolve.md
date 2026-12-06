@@ -8,6 +8,7 @@ Change an existing generated skill without losing what already works. Copy these
 - Read the skill's `profile.md`, `SKILL.md`, `bindings.md`, `graph.md`, the playbooks named in the request, and the project file `.flow/<name>/project.md`.
 - Run `node <skill-dir>/scripts/flow.mjs insights` in the project. It counts, from the run log since the last change, where runs skip steps, fail checks, go back, are abandoned or redone, and which gates never stop anything, and lists what the agent noted. Ground the change in it, whatever started the Evolve.
 - Run `node scripts/validate.mjs <skill-dir> --project <project-root>` to confirm the starting point is valid. If it is not, fix the existing errors first and say so.
+- Keep the skill as it is now: `node <skill-dir>/scripts/flow.mjs eval snapshot` copies it aside and prints where. Step 6 compares against it, and if the user does not adopt the change you restore from it.
 - If the validator reports an outdated `schema`, migrate first: apply each step in [../references/graph-model.md](../references/graph-model.md#schema-versions) from the skill's schema up to the current one, then set `schema` and `generator` in `profile.md`. Record the migration in `## History`.
 
 ## 2. Classify the change
@@ -41,17 +42,32 @@ Keep playbook ids stable so existing habits, links and run logs keep working. Ke
 
 Bring the runtime up to date as [Update to a new vajra](#update-to-a-new-vajra) says, steps 2 and 4. If a run is active in `.flow/<name>/`, tell the user: a playbook it points to may have changed.
 
-## 6. Validate, render, dry-run
+## 6. Validate, render, evaluate
 
 ```bash
 node scripts/validate.mjs <skill-dir> --write-graph
 ```
 
-Walk the request that motivated the change through the new graph and confirm the change has the intended effect.
+The validator walks every walk in `evals/walks.json` again. A walk that no longer fits means the change broke a route someone relied on: fix the change, or, if the route is meant to go, say so to the user and update the walk with the reason in `## History`.
 
-Then mark the change in the run log with `node <skill-dir>/scripts/flow.mjs record evolve --note "<the change, in a line>" --lessons <id>,<id>`, naming the lessons (`[l…]` or `[c…]` in `flow insights`) the change built into the playbooks. `flow insights` counts from it on, the signals it answered stop coming back, and the lessons it names are no longer shown at the start of runs. Lessons it did not address stay shown. If a signal still shows after enough new runs, the change did not work: say so at the next review.
+Add the request that motivated the change as a walk, and, when it came from a run of this repository, as a case: `flow eval new --from <run id> --name <slug>` with the expectations the change is meant to meet (`--start`, `--route a,b,end`, `--must-not-skip <playbook>#<n>`, `--look-for "<phrase>"`). The run ids are in `flow log`.
 
-## 7. Hand over
+Then run the behaviour evals (`flow eval list`; take the five most relevant to the change) on the skill before and after it. For each case and each version:
+
+1. `flow eval prompt <case> --skill <dir>` prints the task. Give it to a fresh agent that has not seen this conversation: a subagent where you have one, or a headless run of your agent (`claude -p`, `codex exec`, `copilot -p`). Where you have neither, do it yourself in a separate pass and say so. Save the JSON it returns to a file outside the project.
+2. `flow eval check <case> <file> --skill <dir>` scores it, without a model.
+
+Use the snapshot's path as `<dir>` for before and the skill itself for after. The change may be adopted only if every walk passes and no case that passed before fails now. If evals cannot run at all, say so and let the user decide on the walks alone.
+
+## 7. Adopt or roll back
+
+Show the user the change (the diff of the playbooks), the evidence it answers (signals, lessons, the retro finding), and the eval table (each case: before → after), and ask them to adopt it with your choice dialog (Adopt / Roll back). If they roll back, copy the snapshot back over the skill.
+
+When they adopt it, mark the change in the run log with `node <skill-dir>/scripts/flow.mjs record evolve --note "<the change, in a line>" --lessons <id>,<id>`, naming the lessons (`[l…]` or `[c…]` in `flow insights`) the change built into the playbooks. `flow insights` counts from it on, the signals it answered stop coming back, and the lessons it names are no longer shown at the start of runs. Lessons it did not address stay shown. If a signal still shows after enough new runs, the change did not work: say so at the next review.
+
+After a model update, run the cases again on the unchanged skill: a case that newly fails is a signal to review, and one the skill passes only by luck shows a step to sharpen.
+
+## 8. Hand over
 
 Reply with what changed (playbooks added, removed or edited; gates moved), why (the profile change), and the updated Mermaid graph.
 

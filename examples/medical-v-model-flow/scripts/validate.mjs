@@ -11,6 +11,8 @@
 //   --write-graph  write <skill-dir>/graph.md (Mermaid + node table); skipped when there are errors
 //   --json         print the result as JSON
 //
+// Walk evals in <skill-dir>/evals/walks.json are walked through the graph again (see lib/walks.mjs).
+//
 // Exit code 0 when there are no errors (warnings allowed), 1 otherwise.
 // No dependencies: Node 18+ only. The validator lives in lib/; this file is its command line and
 // the library's public entry point.
@@ -44,7 +46,7 @@ if (isMain) {
     process.exit(2);
   }
   const pi = args.indexOf("--project");
-  const result = validateSkill(dir, { project: pi >= 0 ? args[pi + 1] : undefined });
+  const result = validateSkill(dir, { project: pi >= 0 ? args[pi + 1] : undefined, walks: true });
   let graphNote = "";
   if (args.includes("--write-graph")) {
     if (result.ok) fs.writeFileSync(path.join(dir, "graph.md"), graphMarkdown(result, path.basename(path.resolve(dir))));
@@ -55,7 +57,7 @@ if (isMain) {
   } else {
     for (const e of result.errors) console.log(`ERROR   ${e}`);
     for (const w of result.warnings) console.log(`WARN    ${w}`);
-    console.log(`${result.ok ? "OK" : "FAILED"}: ${result.nodes.length} playbooks, ${result.edges.length} edges, ${result.errors.length} errors, ${result.warnings.length} warnings`);
+    console.log(`${result.ok ? "OK" : "FAILED"}: ${result.nodes.length} playbooks, ${result.edges.length} edges, ${result.walks ? `${result.walks} walks, ` : ""}${result.errors.length} errors, ${result.warnings.length} warnings`);
     if (graphNote) console.log(graphNote);
     if (args.includes("--mermaid")) console.log("\n" + toMermaid(result));
   }

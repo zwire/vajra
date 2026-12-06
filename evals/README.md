@@ -58,5 +58,23 @@ Any agent that accepts a prompt on stdin works the same way. Run each case sever
 | `checks_on_kept` | every kept-code work playbook has `checks` |
 | `domain_fit` | the validator reports no domain-fit warnings (generic steps or evidence, missing domain model) |
 | `runtime` | the skill carries the current runtime and its router drives runs through it |
+| `walks` | the skill saved its dry run as walk evals (`evals/walks.json`), and every walk still fits its graph |
 
 Assert only what the declaration and answers determine; leave judgment calls out.
+
+## Evals inside each generated skill
+
+The cases above test vajra's generation. Each generated skill also carries its own evals, which Evolve uses before adopting a change:
+
+- `evals/walks.json`: requests walked through the graph, saved from the dry run. `validate.mjs` walks them again on every run and fails when a change removed an exit, a playbook or a gate a walk relied on.
+- `evals/cases/*.json` in the skill, and `.flow/<skill>/evals/*.json` from runs of one repository (`flow eval new --from <run>`): behaviour evals. A fresh agent reads the skill and writes the run it would make, without running anything (`flow eval prompt`); `flow eval check` scores it against the graph and the case with no model. Evolve runs them on the skill before and after a change.
+
+## Field data
+
+A user who wants to help improve the blueprints can share `node <skill>/scripts/flow.mjs insights --export` from a project: counts per playbook (runs, skipped steps, abandoned and redone runs, repeating lessons) and a few profile axes, with no request, note, command, path or domain. Put the files in a folder and sum them up:
+
+```bash
+node evals/eval.mjs field field/*.json
+```
+
+Playbooks keep their blueprint's id when the skill did, so the rows point at blueprint steps that are skipped or redone across skills.

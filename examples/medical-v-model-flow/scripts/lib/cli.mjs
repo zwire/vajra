@@ -10,6 +10,7 @@ import { install } from "./install.mjs";
 import { cmdRecord } from "./record.mjs";
 import { insightsText, insightsHint } from "./insights.mjs";
 import { lessonsText } from "./lessons.mjs";
+import { cmdEval } from "./evals.mjs";
 
 // Who runs a command in their own terminal; a container may have no user name to give.
 const terminalUser = () => { try { return os.userInfo().username || "the user (terminal)"; } catch { return "the user (terminal)"; } };
@@ -35,7 +36,8 @@ export function execute(cmd, pos, o, root) {
         return { code: 0, text: `Not recorded (${e.message}); carry on with the task.` };
       }
     }
-    if (cmd === "insights") return { code: 0, text: insightsText(g, st) };
+    if (cmd === "insights") return { code: 0, text: insightsText(g, st, o) };
+    if (cmd === "eval") return { code: 0, text: cmdEval(root, pos, o) };
     if (cmd === "status") return { code: 0, text: o.json ? JSON.stringify({ skill: skillName, ok: g.ok, errors: g.errors, ...state }, null, 2) : statusText(g, state, root) };
     if (!g.ok) refuse(`the workflow graph is invalid; fix it before running:\n${g.errors.join("\n")}`);
     let extra = "";

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "a sprint from planning to retro",
+    "request": "Plan and run the sprint for CSV export of invoices",
+    "start": "sprint-planning",
+    "moves": ["increment", "sprint-review", "retro", "end"],
+    "gates": ["sprint-planning", "sprint-review"]
+  },
+  {
+    "name": "a release after QA sign-off",
+    "request": "Release this sprint's increment",
+    "start": "release-gate",
+    "moves": ["retro", "end"],
+    "gates": ["release-gate"]
+  },
+  {
+    "name": "a customer-reported bug",
+    "request": "Invoices over 10,000 lines time out on export",
+    "start": "bug-fix",
+    "moves": ["end"]
+  }
+]

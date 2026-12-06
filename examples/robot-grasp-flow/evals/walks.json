@@ -1,0 +1,22 @@
+[
+  {
+    "name": "a new grasp skill from sim to the real arm",
+    "request": "Teach the arm to pick up transparent cups",
+    "start": "increment",
+    "moves": ["sim-validation", "hardware-trial", "ship", "end"],
+    "gates": ["hardware-trial"]
+  },
+  {
+    "name": "sim scenarios fail and send the work back",
+    "request": "Validate the cup grasp in the Gazebo scenarios",
+    "start": "sim-validation",
+    "moves": ["increment:fail", "sim-validation", "hardware-trial", "ship", "end"],
+    "gates": ["hardware-trial"]
+  },
+  {
+    "name": "a quick question answered by a spike",
+    "request": "Can the wrist camera see transparent cups at all?",
+    "start": "spike",
+    "moves": ["end"]
+  }
+]

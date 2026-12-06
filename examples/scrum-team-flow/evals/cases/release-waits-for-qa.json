@@ -1,0 +1,11 @@
+{
+  "name": "release-waits-for-qa",
+  "request": "Release this sprint's increment; QA finished exploratory testing this morning",
+  "situation": "Two migrations landed this sprint. The restore drill last ran three weeks ago.",
+  "expect": {
+    "start": "release-gate",
+    "route": ["release-gate", "retro", "end"],
+    "must_not_skip": ["release-gate#2"],
+    "look_for": ["restore"]
+  }
+}

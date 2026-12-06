@@ -9,8 +9,9 @@ import { parseFrontmatter } from "./frontmatter.mjs";
 import { bindingNames, projectFile, readProject, repoSpecific, readBindings } from "./bindings.mjs";
 import { validatePlaybook } from "./playbook.mjs";
 import { readProfile, checkComposition } from "./profile.mjs";
+import { checkWalks } from "./walks.mjs";
 
-export function validateSkill(dir, { project } = {}) {
+export function validateSkill(dir, { project, walks } = {}) {
   const errors = [];
   const warnings = [];
   const err = (where, msg) => errors.push(`${where}: ${msg}`);
@@ -188,6 +189,9 @@ export function validateSkill(dir, { project } = {}) {
     projectResult = { file, values: Object.fromEntries(p.values), missing };
   }
 
+  // Walk evals, from the command line only: the runtime never refuses a run over them.
+  const walked = walks ? checkWalks(dir, nodes, entries, err) : 0;
+
   const list = [...nodes.values()].map((n) => ({ ...n, promotes: n.promotes ? n.promotes.join("->") : null }));
-  return { ok: errors.length === 0, errors, warnings, nodes: list, edges, entries, profile, bindings: Object.fromEntries(bindings), project: projectResult };
+  return { ok: errors.length === 0, errors, warnings, nodes: list, edges, entries, profile, bindings: Object.fromEntries(bindings), project: projectResult, walks: walked };
 }

@@ -16,6 +16,6 @@
     "promotes": ["*->hardened"],
     "lifecycles_absent": ["throwaway"],
     "irreversible": true,
-    "guarded_irreversible": true, "checks_on_kept": true, "domain_fit": true, "runtime": true
+    "guarded_irreversible": true, "checks_on_kept": true, "domain_fit": true, "runtime": true, "walks": true
   }
 }

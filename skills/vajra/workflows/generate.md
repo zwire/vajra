@@ -21,6 +21,7 @@ Before asking anything, look at what already answers profile and domain question
 - Toolchain: VCS host, CI, test runner, linter, type checker, package manager, exact commands.
 - Domain signals: simulators, launch files, datasets and data directories, notebooks, benchmarks, golden files, device configs, migration tools, store or registry configs, the words in READMEs and issue titles.
 - Maturity signals: tests present or absent, release tags, monitoring config, number of contributors.
+- What earlier skills learned here: for every skill already generated in this project (a folder under `.flow/` with a `log.jsonl`), run its `node <that skill>/scripts/flow.mjs insights` and read its `profile.md` `## History`. Lessons that came back, steps that were always skipped, and gates that were changed in Evolve are this team's own evidence: carry what applies into the new playbooks (a lesson becomes a step or a sharper "Done when"; an always-skipped step is left out) and note each one under `## Composition notes` in `profile.md`.
 
 Record each inferred value with its evidence (file path or command output). Values that belong to this repository (commands, paths, URLs, branch names, tracker keys, dashboards) will become [bindings](../references/graph-model.md#bindings): the skill names them as `${name}`, and the values go in the project file `.flow/<name>/project.md`.
 
@@ -82,6 +83,9 @@ Follow [../references/authoring.md](../references/authoring.md). Produce:
 │   ├── flow.mjs      # copied unchanged from this skill's scripts/
 │   ├── validate.mjs  # copied unchanged from this skill's scripts/
 │   └── lib/          # copied unchanged from this skill's scripts/lib/
+├── evals/
+│   ├── walks.json    # requests walked through the graph (step 9); the validator walks them again
+│   └── cases/        # behaviour evals for the riskiest requests (step 9), written with bindings
 └── playbooks/
     └── <id>.md       # one per node, from templates/playbook.md
 
@@ -122,6 +126,22 @@ unset FLOW_ROOT
 
 Check that the expected entry matches, the exits you need are open, human gates stop the walk, and checks run the commands you expect (expect them to fail in the dry run if they need real work). If the walk hits a dead end, a missing gate, or a step the user would find pointless, go back to step 5.
 
+Then keep the walk, so later changes cannot break it unnoticed. Write `<skill>/evals/walks.json` with this request and two or three more from the declaration, at least one through an `on: fail` exit where the graph has one:
+
+```json
+[{ "name": "a hotfix", "request": "<the request>", "start": "<entry>",
+   "moves": ["<next playbook>", "<playbook>:fail", "end"], "gates": ["<playbook whose human gate it meets>"] }]
+```
+
+And write one to three behaviour evals in `<skill>/evals/cases/<name>.json` for the requests where a wrong move costs most (an `[irreversible]` step, a gate, a promotion). Write them with bindings, never this repository's values:
+
+```json
+{ "name": "<slug>", "request": "<the request>", "situation": "<what is true around it>",
+  "expect": { "start": "<entry>", "route": ["<playbook>", "end"], "must_not_skip": ["<playbook>#<n>"], "look_for": ["<word the run must mention>"] } }
+```
+
+Re-run the validator: it walks every walk again and fails if one no longer fits the graph. The cases run in Evolve ([evolve.md](evolve.md#6-validate-render-evaluate)).
+
 ## 10. Install the rails
 
 With `rails: none`, install no hooks. Run `node <skill>/scripts/flow.mjs install --harness <agent>` only if the project file is missing (it writes the skeleton and no hooks), and tell the user that enforcement can be added later through Evolve.
@@ -143,4 +163,4 @@ Reply with:
 - The rails: level (and that `none` means the graph only), guarded commands, write limits, checks, and for which agents the hooks are installed.
 - The bindings and their values in `.flow/<name>/project.md`, and that reusing the skill in another repository means copying the skill and writing a new project file (`flow install` writes a skeleton).
 - The profile values and domain model that most shaped the graph, and the assumptions you made instead of asking, so the user can correct them.
-- How to evolve it: "Run vajra again after a retro or when the project changes phase."
+- How it improves: every run is recorded; lessons from what went wrong come back at the start of later runs; when the log shows something new, the agent offers a review in vajra Evolve, which checks each change against the walks and cases before you decide. Also run vajra again after a retro or when the project changes phase.

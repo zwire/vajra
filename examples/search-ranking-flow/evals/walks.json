@@ -1,0 +1,22 @@
+[
+  {
+    "name": "a ranker change through shadow and the A/B ramp",
+    "request": "Ship the new freshness feature in the ranker",
+    "start": "implement-ranker",
+    "moves": ["shadow-validation", "ab-ramp", "end"],
+    "gates": ["ab-ramp"]
+  },
+  {
+    "name": "shadow traffic breaks the latency budget",
+    "request": "Shadow-validate the freshness ranker",
+    "start": "shadow-validation",
+    "moves": ["implement-ranker:fail", "shadow-validation", "ab-ramp", "end"],
+    "gates": ["ab-ramp"]
+  },
+  {
+    "name": "a hypothesis tried offline",
+    "request": "Does query-length bucketing improve NDCG?",
+    "start": "frame-hypothesis",
+    "moves": ["offline-experiment", "end"]
+  }
+]
