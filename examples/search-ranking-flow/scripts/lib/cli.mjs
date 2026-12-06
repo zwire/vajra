@@ -7,6 +7,9 @@ import { loadGraph } from "./graph.mjs";
 import { needRun, approve, reject, cmdStart, cmdStep, cmdFinish, cmdExit, cmdLog } from "./run.mjs";
 import { statusText } from "./status.mjs";
 import { install } from "./install.mjs";
+import { cmdRecord } from "./record.mjs";
+import { insightsText, insightsHint } from "./insights.mjs";
+import { lessonsText } from "./lessons.mjs";
 
 // Who runs a command in their own terminal; a container may have no user name to give.
 const terminalUser = () => { try { return os.userInfo().username || "the user (terminal)"; } catch { return "the user (terminal)"; } };
@@ -19,6 +22,20 @@ export function execute(cmd, pos, o, root) {
   try {
     if (cmd === "install") return { code: 0, text: install(root, o) };
     if (cmd === "log") return { code: 0, text: cmdLog(st, o) };
+    // Recording never refuses, even when the graph does not load: it only appends to the log.
+    if (cmd === "record") {
+      try {
+        const text = cmdRecord(g, state, st, pos, o);
+        const hint = ["exit", "abandon"].includes(pos[0]) && !state.trace ? insightsHint(g, st, state) : "";
+        // Entering a playbook shows what went wrong there before.
+        const learn = ["start", "exit"].includes(pos[0]) && state.trace ? lessonsText(g, st, state.trace.playbook) : "";
+        st.save(state);
+        return { code: 0, text: [text, learn, hint].filter(Boolean).join("\n") };
+      } catch (e) {
+        return { code: 0, text: `Not recorded (${e.message}); carry on with the task.` };
+      }
+    }
+    if (cmd === "insights") return { code: 0, text: insightsText(g, st) };
     if (cmd === "status") return { code: 0, text: o.json ? JSON.stringify({ skill: skillName, ok: g.ok, errors: g.errors, ...state }, null, 2) : statusText(g, state, root) };
     if (!g.ok) refuse(`the workflow graph is invalid; fix it before running:\n${g.errors.join("\n")}`);
     let extra = "";
@@ -33,8 +50,11 @@ export function execute(cmd, pos, o, root) {
       case "reject": { const n = reject(state, o.by || terminalUser(), o.reason); st.log({ event: "reject", run: state.run.id, step: n, reason: o.reason }); break; }
       default: throw new Stop(`unknown command "${cmd}"; run \`flow help\``, 2);
     }
+    // A run that ended (or was abandoned for a new one) may have left signals for Evolve.
+    const hint = (cmd === "exit" && !state.run) || (cmd === "start" && o.abandon) ? insightsHint(g, st, state) : "";
+    const learn = ["start", "exit"].includes(cmd) && state.run ? lessonsText(g, st, state.run.playbook) : "";
     st.save(state);
-    return { code: 0, text: [extra, statusText(g, state, root)].filter(Boolean).join("\n") };
+    return { code: 0, text: [extra, statusText(g, state, root), learn, hint].filter(Boolean).join("\n") };
   } catch (e) {
     if (!(e instanceof Stop)) throw e;
     return { code: e.code, text: e.code === 3 ? e.message : `REFUSED: ${e.message}` };
