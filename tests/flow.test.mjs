@@ -1749,7 +1749,7 @@ test("the hooks let the agent record and read insights in every shell, whatever 
   const p = project();
   p.cli("install", "--harness", "claude");
   const f = "node .claude/skills/demo-flow/scripts/flow.mjs";
-  for (const cmd of [`${f} insights`, `${f} record note --note reject`, `${f} record rework --note "they said approve was wrong"`, `${f} record evolve --note "dropped step 3"`]) {
+  for (const cmd of [`${f} insights`, `${f} record note --note reject`, `${f} record rework --note "they said approve was wrong"`, `${f} record evolve --note "dropped step 3" --lessons l1ab2,c9xyz`, `${f} record note --note "approve came too early" --next "ask before step 3"`, `${f} record note --again l1ab2`]) {
     assert.equal(p.bash(cmd).status, 0, cmd);
     assert.equal(p.hook("pre-tool-use", { tool_name: "PowerShell", tool_input: { command: cmd } }).status, 0, `PowerShell: ${cmd}`);
   }
@@ -1757,4 +1757,52 @@ test("the hooks let the agent record and read insights in every shell, whatever 
   assert.equal(p.bash(`${f} record note --note x; ${f} approve`).status, 2);
   assert.equal(p.bash(`${f} approve --note record`).status, 2);
   assert.equal(p.hook("pre-tool-use", { tool_name: "PowerShell", tool_input: { command: `${f} record note --note x; ${f} approve` } }).status, 2);
+});
+
+test("lessons: what went wrong in a playbook is shown when a run enters it, until Evolve builds it in", () => {
+  const p = project({ rails: "none" });
+  p.cli("record", "start", "ship", "--request", "first");
+  const noted = p.cli("record", "note", "--note", "the deploy needed the VPN", "--next", "connect the VPN before step 3").stdout;
+  const id = noted.match(/\[(l\w+)\]/)[1];
+  assert.match(p.cli("record", "rework", "--note", "release notes missing").stdout, /Add --next/);
+  p.cli("record", "exit", "end", "--checks", "pass");
+  const again = p.cli("record", "start", "ship", "--request", "second").stdout;
+  assert.match(again, new RegExp(`Lessons from earlier runs of ship.*\\[${id}\\] the deploy needed the VPN → next time: connect the VPN before step 3`, "s"));
+  assert.match(again, /release notes missing/);
+  assert.doesNotMatch(p.cli("record", "exit", "spike").stdout, /Lessons/, "nothing went wrong in spike yet");
+  // It happened again despite being shown: twice is a signal for Evolve.
+  p.cli("record", "note", "--again", id);
+  assert.doesNotMatch(p.cli("record", "exit", "end").stdout, /signal/, "once is not yet a pattern");
+  p.cli("record", "start", "ship", "--request", "third");
+  assert.match(p.cli("record", "rework", "--again", id, "--note", "forgot again").stdout, /lesson .* came back/);
+  assert.match(p.cli("record", "exit", "end").stdout, /The run log shows 1 signal/);
+  const s = p.cli("insights").stdout;
+  assert.match(s, new RegExp(`The lesson \\[${id}\\] in ship came back 2 times despite being shown`));
+  assert.match(p.cli("record", "start", "ship", "--request", "x").stdout, /\[l\w+\] the deploy needed the VPN .*\(came back 2×\)\n/, "most repeated first");
+  // Evolve built it in: it is no longer shown, the other lesson still is.
+  assert.match(p.cli("record", "evolve", "--note", "step 3 connects the VPN first", "--lessons", id).stdout, /1 lesson is no longer shown/);
+  const after = p.cli("record", "start", "ship", "--request", "y").stdout;
+  assert.doesNotMatch(after, /VPN/);
+  assert.match(after, /release notes missing/);
+});
+
+test("on rails, a failing check becomes a lesson for the next run, and repeats count by themselves", () => {
+  const p = project();
+  const failShip = () => {
+    toGate(p);
+    p.answer("approve", "ok");
+    p.cli("step", "3", "--skip", "not yet");
+    p.cli("finish", "--evidence", "tried");
+    return p.cli("exit", "spike", "--because", "checks failed");
+  };
+  failShip();
+  p.cli("step", "1", "--evidence", "notes");
+  p.cli("finish", "--evidence", "notes");
+  const into = p.cli("exit", "ship", "--because", "retry").stdout;
+  assert.match(into, /Lessons from earlier runs of ship.*\[c\w+\] check failed: test -f ok\.txt/s);
+  p.cli("start", "spike", "--request", "next", "--abandon", "restart");
+  failShip();
+  p.cli("start", "spike", "--request", "next", "--abandon", "restart");
+  failShip();
+  assert.match(p.cli("insights").stdout, /The lesson \[c\w+\] in ship came back 2 times/);
 });

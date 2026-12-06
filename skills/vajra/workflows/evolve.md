@@ -15,7 +15,7 @@ Change an existing generated skill without losing what already works. Copy these
 | Trigger | Typical change |
 |---|---|
 | Retro finding ("we keep skipping X", "Y is pointless") | Edit steps; remove or merge a playbook |
-| Signals from `flow insights` (the agent offered a review after a run) | Per signal: a step skipped in most runs is dropped or says when it applies; failing checks or runs that go back get evidence or a step where the failure comes in; abandoned or redone runs get a better route or "Done when"; a gate approved every time is the user's call to keep or make a plain step |
+| Signals from `flow insights` (the agent offered a review after a run) | Per signal: a lesson that keeps coming back although runs are shown it becomes a step, a check or a sharper "Done when" in its playbook; a step skipped in most runs is dropped or says when it applies; failing checks or runs that go back get evidence or a step where the failure comes in; abandoned or redone runs get a better route or "Done when"; a gate approved every time is the user's call to keep or make a plain step |
 | Phase shift (prototype found traction, product entering maintenance) | Change the `journey` axis, add or tighten gates, add hardening or production-readiness playbooks |
 | Risk change (first paying customer, regulation, team growth) | Raise the failure-cost axis, raise gate strictness |
 | Friction ("too slow", "too many approvals") | Lower gate strictness where failure cost allows; loosen timeboxes; remove gates that guard nothing irreversible |
@@ -49,7 +49,7 @@ node scripts/validate.mjs <skill-dir> --write-graph
 
 Walk the request that motivated the change through the new graph and confirm the change has the intended effect.
 
-Then mark the change in the run log with `node <skill-dir>/scripts/flow.mjs record evolve --note "<the change, in a line>"`, so `flow insights` counts from it on and the signals it answered stop coming back. If a signal still shows after enough new runs, the change did not work: say so at the next review.
+Then mark the change in the run log with `node <skill-dir>/scripts/flow.mjs record evolve --note "<the change, in a line>" --lessons <id>,<id>`, naming the lessons (`[l…]` or `[c…]` in `flow insights`) the change built into the playbooks. `flow insights` counts from it on, the signals it answered stop coming back, and the lessons it names are no longer shown at the start of runs. Lessons it did not address stay shown. If a signal still shows after enough new runs, the change did not work: say so at the next review.
 
 ## 7. Hand over
 

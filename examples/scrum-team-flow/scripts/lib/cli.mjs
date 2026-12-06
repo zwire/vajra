@@ -9,6 +9,7 @@ import { statusText } from "./status.mjs";
 import { install } from "./install.mjs";
 import { cmdRecord } from "./record.mjs";
 import { insightsText, insightsHint } from "./insights.mjs";
+import { lessonsText } from "./lessons.mjs";
 
 // Who runs a command in their own terminal; a container may have no user name to give.
 const terminalUser = () => { try { return os.userInfo().username || "the user (terminal)"; } catch { return "the user (terminal)"; } };
@@ -26,8 +27,10 @@ export function execute(cmd, pos, o, root) {
       try {
         const text = cmdRecord(g, state, st, pos, o);
         const hint = ["exit", "abandon"].includes(pos[0]) && !state.trace ? insightsHint(g, st, state) : "";
+        // Entering a playbook shows what went wrong there before.
+        const learn = ["start", "exit"].includes(pos[0]) && state.trace ? lessonsText(g, st, state.trace.playbook) : "";
         st.save(state);
-        return { code: 0, text: [text, hint].filter(Boolean).join("\n") };
+        return { code: 0, text: [text, learn, hint].filter(Boolean).join("\n") };
       } catch (e) {
         return { code: 0, text: `Not recorded (${e.message}); carry on with the task.` };
       }
@@ -49,8 +52,9 @@ export function execute(cmd, pos, o, root) {
     }
     // A run that ended (or was abandoned for a new one) may have left signals for Evolve.
     const hint = (cmd === "exit" && !state.run) || (cmd === "start" && o.abandon) ? insightsHint(g, st, state) : "";
+    const learn = ["start", "exit"].includes(cmd) && state.run ? lessonsText(g, st, state.run.playbook) : "";
     st.save(state);
-    return { code: 0, text: [extra, statusText(g, state, root), hint].filter(Boolean).join("\n") };
+    return { code: 0, text: [extra, statusText(g, state, root), learn, hint].filter(Boolean).join("\n") };
   } catch (e) {
     if (!(e instanceof Stop)) throw e;
     return { code: e.code, text: e.code === 3 ? e.message : `REFUSED: ${e.message}` };

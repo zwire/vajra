@@ -139,7 +139,9 @@ export function cmdFinish(g, state, st, _args, o, root) {
   });
   run.checks = results.length ? { pass: results.every((r) => r.code === 0), results, at: now() } : null;
   run.finished = { evidence: o.evidence, at: now() };
-  st.log({ event: "finish", run: run.id, playbook: node.id, evidence: o.evidence, checks: results.map(({ cmd, code }) => ({ cmd, code })) });
+  // A failing check keeps its last line of output: the lesson the next run sees (lessons.mjs).
+  const lastLine = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean).at(-1)?.slice(0, 200);
+  st.log({ event: "finish", run: run.id, playbook: node.id, evidence: o.evidence, checks: results.map(({ cmd, code, tail }) => ({ cmd, code, ...(code !== 0 && lastLine(tail) ? { fail: lastLine(tail) } : {}) })) });
   return results.map((r) => `check ${r.code === 0 ? "pass" : "FAIL"}: ${r.cmd}${r.code === 0 ? "" : `\n${r.tail.replace(/^/gm, "    ")}`}`).join("\n");
 }
 

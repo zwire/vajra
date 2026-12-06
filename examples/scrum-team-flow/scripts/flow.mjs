@@ -19,7 +19,9 @@
 //   flow log [--summary]                         the last events, or how the rails have been working
 //   flow insights                                what the run log says the workflow could improve
 //   flow record start|skip|exit|abandon|rework|note|evolve ...   record a run without rails, or
-//                                                a redo, a note or an Evolve change (never refuses)
+//                                                a redo, a note or an Evolve change (never refuses).
+//                                                Notes and redos with --next are lessons, shown when
+//                                                a run enters their playbook; --again <id> counts a repeat
 //   flow request suspend --reason "<what you need to change>"   ask the user to suspend the rails
 //   flow request cancel                                         withdraw that request
 //   flow unsuspend                                              turn the rails back on

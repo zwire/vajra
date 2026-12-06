@@ -5,15 +5,17 @@
 // are given, warn about what looks wrong, and a log that cannot be written is reported, not fatal.
 
 import { now, railsLevel } from "./env.mjs";
+import { newLessonId } from "./lessons.mjs";
 
 export const RECORD_USAGE = [
   "usage: flow record start <playbook> --request \"<one line>\"",
   "       flow record skip <step> --why \"<reason>\"",
   "       flow record exit <to> [--checks pass|fail]      (to: the next playbook, or end)",
   "       flow record abandon --why \"<reason>\"",
-  "       flow record rework --note \"<what the user asked to redo, in your words>\"",
-  "       flow record note --note \"<friction you hit: a step that did not fit, a missing step>\"",
-  "       flow record evolve --note \"<the change made to the skill>\"   (after an Evolve change)",
+  "       flow record rework --note \"<what the user asked to redo, in your words>\" [--next \"<what to do next time>\"]",
+  "       flow record note --note \"<what went wrong or did not fit>\" [--next \"<what to do next time>\"]",
+  "       flow record note --again <lesson id> [--note \"<how it came back>\"]   (a lesson shown at the start happened again)",
+  "       flow record evolve --note \"<the change made to the skill>\" [--lessons <id>,<id>]   (after an Evolve change; the lessons it built in)",
 ].join("\n");
 
 const runId = () => `${now().replace(/[-:]/g, "").replace(/\..*/, "")}-${Math.random().toString(36).slice(2, 6)}`;
@@ -55,12 +57,22 @@ export function cmdRecord(g, state, st, [kind, arg], o) {
       return `Recorded: the run in ${t.playbook} was abandoned.`;
     }
     case "rework":
-    case "note":
+    case "note": {
+      if (o.again && o.again !== true) {
+        st.log({ event: "again", lesson: String(o.again), ...where, ...(o.note ? { note: o.note } : {}) });
+        return `Recorded: lesson ${o.again} came back.`;
+      }
+      if (!o.note) return RECORD_USAGE;
+      const lesson = newLessonId();
+      st.log({ event: kind, ...where, note: o.note, ...(o.next ? { next: o.next } : {}), lesson });
+      return `Recorded: ${kind} [${lesson}]${o.next ? "" : '. Add --next "<what to do next time>" when you know it, so the next run can avoid it'}.`;
+    }
     case "evolve": {
       if (!o.note) return RECORD_USAGE;
-      st.log({ event: kind, ...where, note: o.note });
-      if (kind === "evolve") state.insightsHinted = null;
-      return kind === "evolve" ? "Recorded: insights now count from this change on." : `Recorded: ${kind}.`;
+      const retired = typeof o.lessons === "string" ? o.lessons.split(",").map((x) => x.trim()).filter(Boolean) : [];
+      st.log({ event: "evolve", note: o.note, ...(retired.length ? { lessons: retired } : {}) });
+      state.insightsHinted = null;
+      return `Recorded: insights now count from this change on${retired.length ? `, and ${retired.length} lesson${retired.length > 1 ? "s are" : " is"} no longer shown` : ""}.`;
     }
     default:
       return RECORD_USAGE;

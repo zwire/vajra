@@ -26,7 +26,8 @@ Follow the graph by hand. A `${...}` in a playbook is a project binding: a comma
 So the workflow can learn from how it is used, record each run in a line or two with `node scripts/flow.mjs record` from this skill's directory, run with the project root as the working directory. Recording only appends to `.flow/{{name}}/log.jsonl`; it never refuses and never blocks. If it fails, carry on.
 
 - When you pick a playbook: `flow record start <playbook> --request "<one line>"`. When you skip a step: `flow record skip <n> --why "<reason>"`. When you take an exit: `flow record exit <to|end> --checks pass|fail`. When the user drops the task: `flow record abandon --why "<reason>"`.
-- When the user asks you to redo work the playbook called done: `flow record rework --note "<what they wanted, in your words>"`. When a step did not fit the task or one was missing: `flow record note --note "<what>"`.
+- When the user asks you to redo work the playbook called done: `flow record rework --note "<what they wanted, in your words>" --next "<what to do next time>"`. When something went wrong, a step did not fit the task or one was missing: `flow record note --note "<what happened>" --next "<what to do next time>"`.
+- When a recorded start or exit lists lessons from earlier runs, keep them in mind for that playbook. If one happens again anyway, record it with `flow record note --again <id>`.
 - If a recorded exit says the log shows signals, finish the task, then offer the user a review in vajra Evolve with your choice dialog (Review now / Later). Never change this skill without their agreement.
 
 {{For `rails: advisory`, `standard` or `strict`, write this one instead:}}
@@ -41,7 +42,7 @@ A `${...}` in a playbook is a project binding: a command, path or other value th
 4. When every step is recorded, run `flow finish --evidence "<what proves Done when>"`. It runs the playbook's checks and lists the open exits.
 5. Take the exit whose condition holds: `flow exit <to> --because "<why>"`. The next playbook starts; follow-ups stay in the current run.
 6. To stop mid-playbook, run `flow pause --note "<handoff>"` first.
-7. When the user asks you to redo work the playbook called done, run `flow record rework --note "<what they wanted, in your words>"`; when a step did not fit the task or one was missing, `flow record note --note "<what>"`. If `flow exit` says the log shows signals, finish the task, then offer the user a review in vajra Evolve with your choice dialog (Review now / Later). Never change this skill without their agreement.
+7. When the user asks you to redo work the playbook called done, run `flow record rework --note "<what they wanted, in your words>" --next "<what to do next time>"`; when something went wrong, a step did not fit the task or one was missing, `flow record note --note "<what happened>" --next "<what to do next time>"`. When `flow start` or `flow exit` lists lessons from earlier runs, keep them in mind for that playbook; if one happens again anyway, record it with `flow record note --again <id>`. If `flow exit` says the log shows signals, finish the task, then offer the user a review in vajra Evolve with your choice dialog (Review now / Later). Never change this skill without their agreement.
 {{autonomy-specific rule, e.g. "Report at the end of each playbook before taking an exit."}}
 
 ## Routing

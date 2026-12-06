@@ -3,23 +3,20 @@
 // works the same in every agent. It counts from the last `flow record evolve` on, so a change made in
 // Evolve starts with a clean slate. Evolve turns the signals into the smallest change to the graph.
 
-import fs from "node:fs";
-import path from "node:path";
+import { lessons, readLog } from "./lessons.mjs";
 
 const MIN_RUNS = 3; // below this a rate says nothing
 const QUIET_GATE = 8; // a gate approved this many times in a row, never rejected
 
 export function readEvents(st) {
-  const file = path.join(st.dir, "log.jsonl");
-  if (!fs.existsSync(file)) return [];
-  const all = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const all = readLog(st);
   const last = all.map((e) => e.event).lastIndexOf("evolve");
   return all.slice(last + 1);
 }
 
 const bump = (m, k, v = 1) => m.set(k, (m.get(k) || 0) + v);
 
-export function analyze(g, events) {
+export function analyze(g, events, all = events) {
   const visits = new Map(), skips = new Map(), why = new Map(), checked = new Map(), failed = new Map();
   const back = new Map(), abandoned = new Map(), rework = new Map(), rejected = new Map(), approved = new Map();
   const notes = [];
@@ -38,8 +35,8 @@ export function analyze(g, events) {
         if (g.nodes.has(e.to)) { at.set(e.run, e.to); bump(visits, e.to); }
         break;
       case "abandon": bump(abandoned, pb); break;
-      case "rework": bump(rework, pb || "(no run)"); notes.push(`rework in ${pb || "no run"}: ${e.note}`); break;
-      case "note": notes.push(`note in ${pb || "no run"}: ${e.note}`); break;
+      case "rework": bump(rework, pb || "(no run)"); notes.push(`rework in ${pb || "no run"}${e.lesson ? ` [${e.lesson}]` : ""}: ${e.note}${e.next ? ` → next time: ${e.next}` : ""}`); break;
+      case "note": notes.push(`note in ${pb || "no run"}${e.lesson ? ` [${e.lesson}]` : ""}: ${e.note}${e.next ? ` → next time: ${e.next}` : ""}`); break;
       case "reject": bump(rejected, `${pb}#${e.step}`); break;
       case "approve": bump(approved, `${pb}#${e.step}`); break;
       case "block-tool": blocked++; break;
@@ -61,12 +58,15 @@ export function analyze(g, events) {
   for (const [pb, n] of rework) if (n >= 2) add(`rework:${pb}`, `The user asked to redo work from ${pb} ${n} times: its Done when misses what they expect.`);
   for (const [k, n] of rejected) if (n >= 2) add(`rejected:${k}`, `The gate at ${k.replace("#", " step ")} was rejected ${n} times: what it asks is often not ready.`);
   for (const [k, n] of approved) if (n >= QUIET_GATE && !rejected.has(k)) add(`quiet:${k}`, `The gate at ${k.replace("#", " step ")} was approved all ${n} times: it may guard nothing. Making it a plain step loosens enforcement, so only the user decides.`);
+  // A lesson shown at the start of runs that still came back is for the playbook itself to fix.
+  for (const l of lessons(all).values()) if (l.again >= 2) add(`lesson:${l.id}`, `The lesson [${l.id}] in ${l.playbook} came back ${l.again} times despite being shown ("${l.text}"): build it into the playbook, then pass its id to \`flow record evolve --lessons\`.`);
   if (blocked >= 3) add("blocked", `The hooks blocked ${blocked} tool calls: review the enforcement (flow log --summary).`);
   return { runs, events: events.length, since: events[0]?.at, visits, signals, keys, notes: notes.slice(-5) };
 }
 
 export function insightsText(g, st) {
-  const a = analyze(g, readEvents(st));
+  const all = readLog(st);
+  const a = analyze(g, readEvents(st), all);
   if (!a.events) return "No runs recorded since the last change. Runs are recorded by flow start (on rails) or flow record (without rails).";
   return [
     `Since ${a.since}: ${a.runs} runs; playbooks entered: ${[...a.visits].map(([pb, n]) => `${pb} ${n}`).join(", ") || "none"}.`,
@@ -80,7 +80,7 @@ export function insightsText(g, st) {
 // count only grew is not news, so the agent does not ask the user again after every run.
 export function insightsHint(g, st, state) {
   let a;
-  try { a = analyze(g, readEvents(st)); } catch { return ""; }
+  try { a = analyze(g, readEvents(st), readLog(st)); } catch { return ""; }
   const heard = new Set(state.insightsHinted || []);
   if (!a.keys.some((k) => !heard.has(k))) return "";
   state.insightsHinted = [...new Set([...heard, ...a.keys])];
