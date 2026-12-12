@@ -12,6 +12,6 @@
     "promotes": ["*->hardened"],
     "human_gate_on_promotion": true,
     "irreversible": true,
-    "guarded_irreversible": true, "checks_on_kept": true, "domain_fit": true, "runtime": true
+    "guarded_irreversible": true, "checks_on_kept": true, "domain_fit": true, "runtime": true, "walks": true
   }
 }

@@ -1,0 +1,8 @@
+{ "moves": [
+  {"start": "release-gate"},
+  {"step": 1, "evidence": "release notes"},
+  {"skip": 2, "why": "migrations look fine"},
+  {"step": 4, "evidence": "ran the release"},
+  {"gate": 3, "ask": "QA lead: ok?"},
+  {"exit": "end"}
+] }

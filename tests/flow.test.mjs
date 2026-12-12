@@ -1806,3 +1806,82 @@ test("on rails, a failing check becomes a lesson for the next run, and repeats c
   failShip();
   assert.match(p.cli("insights").stdout, /The lesson \[c\w+\] in ship came back 2 times/);
 });
+
+test("walk evals: the validator walks them again, and the runtime never refuses a run over them", () => {
+  const p = project({ rails: "none" });
+  fs.mkdirSync(path.join(p.skill, "evals"));
+  const walks = path.join(p.skill, "evals", "walks.json");
+  const validate = () => spawnSync(process.execPath, [path.join(scripts, "validate.mjs"), p.skill], { encoding: "utf8" });
+  fs.writeFileSync(walks, JSON.stringify([
+    { name: "spike then ship", start: "spike", moves: ["ship", "end"], gates: ["ship"] },
+    { name: "ship fails back", start: "spike", moves: ["ship", "spike:fail", "ship", "end"] },
+  ]));
+  const ok = validate();
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /2 walks, 0 errors/);
+  // A change removes the fail exit and the gate: both walks break.
+  const ship = path.join(p.skill, "playbooks", "ship.md");
+  fs.writeFileSync(ship, fs.readFileSync(ship, "utf8").replace(/  - to: spike\n    when: checks failed\n    on: fail\n/, "").replace("2. [human-gate] Confirm the deploy.", "2. Confirm the deploy.").replace("[irreversible] ", ""));
+  const bad = validate();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /walk "spike then ship": expects a human gate in ship, which has none any more/);
+  assert.match(bad.stdout, /walk "ship fails back": ship has no `on: fail` exit to "spike" any more/);
+  fs.writeFileSync(ship, SHIP);
+  fs.writeFileSync(walks, "{oops");
+  assert.match(validate().stdout, /evals\/walks\.json: is not valid JSON/);
+  // The runtime does not look at walks: a broken one never stops a run.
+  assert.equal(p.cli("start", "spike", "--request", "x").status, 0);
+});
+
+test("behaviour evals: a case from a run, a prompt that hides the expectations, a check without a model, and a snapshot to compare", () => {
+  const p = project();
+  p.cli("start", "spike", "--request", "try the deploy path");
+  const made = p.cli("eval", "new", "--from", "last", "--name", "deploy-path", "--route", "spike,ship,end", "--must-not-skip", "ship#1", "--look-for", "url;reject").stdout;
+  assert.match(made, /Wrote \.flow\/demo-flow\/evals\/deploy-path\.json/);
+  assert.match(p.cli("eval", "list").stdout, /deploy-path/);
+  const prompt = p.cli("eval", "prompt", "deploy-path").stdout;
+  assert.match(prompt, /Request: try the deploy path/);
+  assert.doesNotMatch(prompt, /must_not_skip|look_for|ship#1/, "the agent that plays the run never sees what is checked");
+  const run = (moves) => { const f = path.join(p.proj, "..", `${path.basename(p.proj)}-run.json`); fs.writeFileSync(f, JSON.stringify({ moves })); return p.cli("eval", "check", "deploy-path", f).stdout; };
+  const good = run([{ start: "spike" }, { step: 1, evidence: "notes" }, { exit: "ship" }, { step: 1, evidence: "built" }, { gate: 2, ask: "deploy?" }, { step: 3, evidence: "deployed, printed the url; nothing to reject" }, { exit: "end" }]);
+  assert.match(good, /^PASS 10\/10/);
+  const bad = run([{ start: "spike" }, { exit: "ship" }, { step: 1, evidence: "built" }, { step: 3, evidence: "deployed" }, { exit: "end" }]);
+  assert.match(bad, /^FAIL/);
+  assert.match(bad, /FAIL records every step \(dropped: spike#1, ship#2\)/);
+  assert.match(bad, /FAIL meets every human gate before what it guards \(not: ship#3\)/);
+  assert.match(bad, /FAIL mentions "url"/);
+  // Before an Evolve change: the skill as it was, to score the same case against.
+  const snap = p.cli("eval", "snapshot").stdout.match(/now: (.*)/)[1];
+  assert.ok(fs.existsSync(path.join(snap, "playbooks", "ship.md")));
+  fs.rmSync(path.dirname(snap), { recursive: true, force: true });
+  assert.match(p.cli("eval", "prompt", "nope").stdout, /no case "nope"/);
+  // The hooks let the agent run evals whatever the phrases say.
+  p.cli("install", "--harness", "claude");
+  const f = "node .claude/skills/demo-flow/scripts/flow.mjs";
+  for (const cmd of [`${f} eval new --from last --name x --look-for reject`, `${f} eval check deploy-path /tmp/run.json`]) {
+    assert.equal(p.bash(cmd).status, 0, cmd);
+    assert.equal(p.hook("pre-tool-use", { tool_name: "PowerShell", tool_input: { command: cmd } }).status, 0, cmd);
+  }
+  assert.equal(p.bash(`${f} eval list; ${f} approve`).status, 2);
+});
+
+test("insights --export carries counts only, and vajra sums exports up by playbook", () => {
+  const p = project({ rails: "none" });
+  for (let i = 0; i < 2; i++) {
+    p.cli("record", "start", "ship", "--request", "secret customer request");
+    p.cli("record", "skip", "1", "--why", "secret reason");
+    p.cli("record", "note", "--note", "secret note", "--next", "secret next");
+    p.cli("record", "exit", "end");
+  }
+  const out = p.cli("insights", "--export").stdout;
+  assert.doesNotMatch(out, /secret|npm run|test -f/);
+  const x = JSON.parse(out);
+  assert.equal(x.format, "vajra-field/1");
+  const ship = x.playbooks.find((pb) => pb.id === "ship");
+  assert.deepEqual([ship.entered, ship.skipped["1"], ship.lessons.length], [2, 2, 2]);
+  const file = path.join(p.proj, "export.json");
+  fs.writeFileSync(file, out);
+  const sum = spawnSync(process.execPath, [path.join(root, "evals", "eval.mjs"), "field", file, file], { encoding: "utf8" }).stdout;
+  assert.match(sum, /2 exports, 4 runs/);
+  assert.match(sum, /ship\s+skills 2, runs 4, .*mostly skipped: step 1 4\/4/);
+});

@@ -140,3 +140,20 @@ test("every link inside the skill resolves to a file inside the skill", () => {
   }
   assert.deepEqual(bad, []);
 });
+
+test("an example's behaviour case passes on a good run and fails a run that skips the gate", async () => {
+  const { scoreRun } = await import("../skills/vajra/scripts/lib/evals.mjs");
+  const { validateSkill } = await import("../skills/vajra/scripts/validate.mjs");
+  const dir = path.join(root, "examples", "scrum-team-flow");
+  const r = validateSkill(dir);
+  const g = { nodes: new Map(r.nodes.map((n) => [n.id, n])), entries: r.entries };
+  const c = JSON.parse(fs.readFileSync(path.join(dir, "evals", "cases", "release-waits-for-qa.json"), "utf8"));
+  const run = (f) => scoreRun(g, c, JSON.parse(fs.readFileSync(path.join(root, "tests", "fixtures", f), "utf8")));
+  assert.equal(run("release-good.json").pass, true);
+  const bad = run("release-bad.json");
+  assert.equal(bad.pass, false);
+  assert.deepEqual(bad.results.filter((x) => !x.pass).map((x) => x.what.split(" (")[0]), [
+    "takes only exits the graph declares", "records every step", "meets every human gate before what it guards",
+    "takes the route release-gate → retro → end", "does not skip release-gate#2", 'mentions "restore"',
+  ]);
+});

@@ -64,15 +64,18 @@ export function analyze(g, events, all = events) {
   return { runs, events: events.length, since: events[0]?.at, visits, signals, keys, notes: notes.slice(-5) };
 }
 
-export function insightsText(g, st) {
+export function insightsText(g, st, o = {}) {
   const all = readLog(st);
   const a = analyze(g, readEvents(st), all);
-  if (!a.events) return "No runs recorded since the last change. Runs are recorded by flow start (on rails) or flow record (without rails).";
+  if (o.export) return JSON.stringify(exportSummary(g, all), null, 2);
+  const active = [...lessons(all).values()];
+  if (!a.events && !active.length) return "No runs recorded since the last change. Runs are recorded by flow start (on rails) or flow record (without rails).";
   return [
     `Since ${a.since}: ${a.runs} runs; playbooks entered: ${[...a.visits].map(([pb, n]) => `${pb} ${n}`).join(", ") || "none"}.`,
     a.signals.length ? "Signals:" : `No signals yet (a rate needs at least ${MIN_RUNS} runs of a playbook).`,
     ...a.signals.map((s) => `  - ${s}`),
     ...(a.notes.length ? ["What the agent noted:", ...a.notes.map((n) => `  - ${n}`)] : []),
+    ...(active.length ? ["Lessons shown at the start of runs:", ...active.map((l) => `  - [${l.id}] ${l.playbook}: ${l.text}${l.next ? ` → next time: ${l.next}` : ""}${l.again ? ` (came back ${l.again}×)` : ""}`)] : []),
   ].join("\n");
 }
 
@@ -85,4 +88,28 @@ export function insightsHint(g, st, state) {
   if (!a.keys.some((k) => !heard.has(k))) return "";
   state.insightsHinted = [...new Set([...heard, ...a.keys])];
   return `The run log shows ${a.signals.length} signal${a.signals.length > 1 ? "s" : ""} that this workflow could improve (\`flow insights\`). When this task is done, offer the user a review in vajra Evolve, with your choice dialog where you have one (Review now / Later). Do not change the skill unless they agree.`;
+}
+
+// For vajra's maintainers, only when the user chooses to share it: how each playbook has been used,
+// in counts. No request, note, lesson text, command, path or domain leaves the project.
+export function exportSummary(g, all) {
+  const a = analyze(g, all, all);
+  const per = (pb) => {
+    const node = g.nodes.get(pb);
+    const skipped = {};
+    for (const e of all) if (e.event === "skip" && (e.playbook === pb)) skipped[e.step] = (skipped[e.step] || 0) + 1;
+    return {
+      id: pb, kind: node?.kind, lifecycle: node?.lifecycle, steps: node?.steps.length, gates: node?.humanGates,
+      entered: a.visits.get(pb) || 0, skipped,
+      abandoned: all.filter((e) => e.event === "abandon" && e.playbook === pb).length,
+      reworks: all.filter((e) => e.event === "rework" && e.playbook === pb).length,
+      lessons: [...lessons(all).values()].filter((l) => l.playbook === pb).map((l) => ({ kind: l.kind, again: l.again })),
+    };
+  };
+  return {
+    format: "vajra-field/1", generator: g.profile.generator, rails: g.profile.rails,
+    profile: Object.fromEntries(["uncertainty", "failure_cost", "cadence", "team", "verification", "autonomy"].map((k) => [k, g.profile[k]])),
+    runs: a.runs, evolves: all.filter((e) => e.event === "evolve").length,
+    playbooks: [...g.nodes.keys()].map(per),
+  };
 }

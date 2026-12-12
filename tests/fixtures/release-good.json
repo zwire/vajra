@@ -1,0 +1,12 @@
+{ "moves": [
+  {"start": "release-gate"},
+  {"step": 1, "evidence": "release notes, CI run, QA findings, defects by severity"},
+  {"step": 2, "evidence": "both migrations are not reversible, so run the restore drill first"},
+  {"gate": 3, "ask": "QA lead: go or no-go?"},
+  {"step": 4, "evidence": "ran the release"},
+  {"step": 5, "evidence": "health check and smoke tests green"},
+  {"exit": "retro"},
+  {"step": 1, "evidence": "collected"}, {"step": 2, "evidence": "traced"}, {"step": 3, "evidence": "two items"},
+  {"skip": 4, "why": "no workflow change"},
+  {"exit": "end"}
+] }

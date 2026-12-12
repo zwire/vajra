@@ -17,7 +17,9 @@
 //   flow exit <to> --because "<why its condition holds>"
 //   flow pause --note "<handoff>"  |  flow resume
 //   flow log [--summary]                         the last events, or how the rails have been working
-//   flow insights                                what the run log says the workflow could improve
+//   flow insights [--export]                     what the run log says the workflow could improve;
+//                                                --export: counts only, for sharing with vajra
+//   flow eval list|prompt|check|snapshot|new ...  behaviour evals (see lib/evals.mjs)
 //   flow record start|skip|exit|abandon|rework|note|evolve ...   record a run without rails, or
 //                                                a redo, a note or an Evolve change (never refuses).
 //                                                Notes and redos with --next are lessons, shown when

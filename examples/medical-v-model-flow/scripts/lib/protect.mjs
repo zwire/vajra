@@ -87,7 +87,8 @@ const GIT_READS = new Set(["add", "commit", "log", "show", "diff", "status", "bl
 const INTERPRETERS = /^(python\d*(\.\d+)?|node|nodejs|deno|bun|ruby|perl|php|osascript|lua|tclsh)$/;
 // `unsuspend` only turns the rails back on, so the agent may run it; `request suspend` only asks, and
 // `answer` records an answer the user has sent (flow.mjs checks it against their messages); `record`
-// only appends to the log, so its free text may say "approve" or "reject".
+// only appends to the log, and `eval` only reads the skill or writes a case, so their free text may
+// say "approve" or "reject".
 const HUMAN_ONLY = new Set(["approve", "reject", "suspend", "hook", "mcp"]);
 
 // The program a simple command runs and its arguments, past assignments and wrappers like sudo.
@@ -165,7 +166,7 @@ function commandViolation(w, ctx) {
   if (CHDIR.test(name)) return null;
   const args = all.filter((x) => !x.redir);
   const flowAt = w.findIndex((x) => programName(x.text) === "flow.mjs");
-  if (flowAt >= 0 && !["request", "answer", "record"].includes(w[flowAt + 1]?.text) && w.slice(flowAt + 1).some((x) => HUMAN_ONLY.has(x.text.toLowerCase()))) return "human";
+  if (flowAt >= 0 && !["request", "answer", "record", "eval"].includes(w[flowAt + 1]?.text) && w.slice(flowAt + 1).some((x) => HUMAN_ONLY.has(x.text.toLowerCase()))) return "human";
   // Code that loads the runtime itself could call approve() or answer a gate.
   if (INTERPRETERS.test(name) && all.some((x) => namesRuntime(x.text, ctx) && programName(x.text) !== "flow.mjs")) return "human";
   // git clean -x deletes ignored files, .flow/ among them, unless it dry-runs or excludes .flow (-e .flow).

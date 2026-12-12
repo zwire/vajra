@@ -85,7 +85,7 @@ node <your-flow>/scripts/flow.mjs install --harness claude,codex,copilot,antigra
 | Let the agent change the workflow itself (a playbook, the project's values, vajra Evolve) | When the agent asks to suspend the rails and says what it will change, tap a choice or answer in your own words. It turns them back on when it is done |
 | Get the rails out of your way | Say so in your own words ("take the guard off for now"). The agent records it at once, no question first, and turns them back on when you want |
 | See where the run is, or what happened | Ask the agent; it runs `flow status` and `flow log` |
-| Improve the workflow from how it has been used | Nothing to start. What went wrong in a playbook (a failed check, work you asked to redo, a mistake the agent noted with what to do next time) is shown to the agent the next time a run enters it, so it does not repeat the mistake. When a run ends and the log shows something new (a step skipped in most runs, checks that keep failing, a lesson that came back anyway), the agent offers a review. Tap Review now and it proposes the smallest change in Evolve, grounded in `flow insights`; nothing changes without your yes |
+| Improve the workflow from how it has been used | Nothing to start. What went wrong in a playbook (a failed check, work you asked to redo, a mistake the agent noted with what to do next time) is shown to the agent the next time a run enters it, so it does not repeat the mistake. When a run ends and the log shows something new (a step skipped in most runs, checks that keep failing, a lesson that came back anyway), the agent offers a review. Tap Review now and it proposes the smallest change in Evolve, grounded in `flow insights`, and shows how the skill did on its evals before and after. Nothing changes without your yes, and a change you decline is rolled back |
 
 Every decision is a question the agent puts to you, so a phone is enough, including for an agent running in the cloud. Where the agent has a choice dialog (Claude Code's AskUserQuestion, Copilot's ask_user, Codex's request_user_input, Antigravity's ask_question) you tap a choice; otherwise, or whenever you prefer, you answer in your own words. The agent records what you meant. With rails on, the rails accept it only once you have replied since the question was asked: they never parse your wording or the host's message format, and the agent cannot answer for you. Once you have answered, you are not asked again. With the optional MCP server, clients that support elicitation show the choices as a dialog. If you do have a terminal, the same decisions work there: `node <your-flow>/scripts/flow.mjs approve --by <you>`, `reject --reason "..."`, `suspend` and `unsuspend`.
 
@@ -130,8 +130,8 @@ vajra fixes both. It builds the graph **around you**, and **enforces** as much o
 - **🎯 Fits your domain, not a preset.** There are no "web" or "robotics" packs. vajra builds a domain model for you, split into areas as finely as the graph needs. It uses ten cross-cutting facets (measured outcome, stand-in ladder, physical world, data mutation…) as a checklist. The validator flags any playbook whose steps or "Done when" name nothing real.
 - **🔥 It grills you before it builds, lightly.** It asks short rounds of choices, each pre-set to a recommendation, through your agent's own question tool, a one-page form, or plain text. It pushes back on process you would never run and on safeguards you forgot.
 - **🧪 → 🏭 Exploration that can graduate.** Work is labeled `throwaway`, `tracer` or `hardened`. A label rises only through a gate that declares the raise, and spike code is rebuilt instead of promoted. Throwaway playbooks declare `writes` limited to their scratch paths, and the hooks hold edits to them.
-- **✅ Machine-checked.** The validator checks the graph, the gates, the rails and the domain fit, and whether the graph matches your profile.
-- **🔁 Learns from use.** Every run is logged in `.flow/`, with rails or without (`flow record` only appends and never blocks). `flow insights` counts, without a model, where runs skip steps, fail checks, go back, get abandoned or redone, and which gates never stop anything. What went wrong in a playbook comes back as a lesson the next time a run enters it, and a lesson that repeats anyway becomes a signal. When a run ends with a new signal, the agent offers a review, and Evolve applies the smallest change to the graph once you agree, building the lesson into the playbook. Retros and phase shifts go through Evolve the same way.
+- **✅ Machine-checked.** The validator checks the graph, the gates, the rails and the domain fit, and whether the graph matches your profile. It also walks the requests saved in the skill's `evals/walks.json` again, so a later change cannot quietly break a route you rely on.
+- **🔁 Learns from use.** Every run is logged in `.flow/`, with rails or without (`flow record` only appends and never blocks). `flow insights` counts, without a model, where runs skip steps, fail checks, go back, get abandoned or redone, and which gates never stop anything. What went wrong in a playbook comes back as a lesson the next time a run enters it, and a lesson that repeats anyway becomes a signal. When a run ends with a new signal, the agent offers a review. Evolve proposes the smallest change to the graph, runs the skill's evals on the skill before and after it (walks through the graph, and behaviour cases a fresh agent plays out without running anything, scored with no model), and adopts it once you agree, building the lesson into the playbook. Retros and phase shifts go through Evolve the same way. A new skill in the same project starts from what the earlier ones learned.
 
 <details>
 <summary>Why there are no "Works with" caveats for a single agent</summary>
@@ -402,6 +402,7 @@ node skills/vajra/scripts/validate.mjs path/to/your-flow [--project path/to/repo
 | The profile's journey needs a promotion gate the graph lacks; regulated gates without a human gate | warning |
 | `SKILL.md` frontmatter outside the Agent Skills specification; `name` not matching the directory | error |
 | Missing or outdated runtime in the generated skill | warning |
+| A walk in `evals/walks.json` that no longer fits the graph (an exit, playbook or gate it relied on is gone) | error |
 
 It writes `graph.md` only when there are no errors. Node 18+, no dependencies.
 
@@ -418,7 +419,9 @@ Complete generated skills, also used as test fixtures. See [examples/](examples/
 
 ## Evals
 
-[`evals/`](evals/README.md) holds structural evals. Each case has a declaration, interview answers, and assertions such as *"every irreversible step has a guarded command"*, *"no generic steps"* or *"the gates promote throwaway → tracer and something → hardened"*. Playbook names are never asserted. Cases with a reference example must pass on it in `npm test`. The `crop-drone` case has no example and is for live runs only: it tests how the generator handles a domain it has never seen.
+Two kinds. Each generated skill carries its own: `evals/walks.json` (requests walked through the graph, checked by the validator) and `evals/cases/` plus `.flow/<skill>/evals/` (behaviour cases: `flow eval prompt` gives a fresh agent the request, it writes the run it would make without running anything, and `flow eval check` scores it against the graph and the case with no model). Evolve runs them before and after every change. Cases from your own runs come from `flow eval new --from <run>`.
+
+[`evals/`](evals/README.md) holds vajra's own structural evals. Each case has a declaration, interview answers, and assertions such as *"every irreversible step has a guarded command"*, *"no generic steps"* or *"the gates promote throwaway → tracer and something → hardened"*. Playbook names are never asserted. Cases with a reference example must pass on it in `npm test`. The `crop-drone` case has no example and is for live runs only: it tests how the generator handles a domain it has never seen. If you want to help improve the blueprints, share `flow insights --export` from a project (counts only: no request, note, command, path or domain); `node evals/eval.mjs field <files>` sums such exports up by playbook.
 
 ## Repository layout
 
@@ -435,8 +438,8 @@ skills/vajra/       the installable meta skill
     ├── interview.mjs         consult rounds as chat text, a one-page form, or a local form
     ├── flow.mjs              runtime (CLI, hooks, optional MCP), copied into every generated skill
     └── lib/                  modules of the runtime and the validator, copied with them
-examples/                     generated skills (calibration and test fixtures)
-evals/                        structural eval cases and runner
+examples/                     generated skills (calibration and test fixtures), each with its evals/
+evals/                        structural eval cases and runner, and the field-export summary
 tests/                        npm test
 ```
 

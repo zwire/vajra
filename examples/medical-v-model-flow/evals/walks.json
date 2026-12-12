@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a new alarm requirement from the clinical team",
+    "request": "Add an occlusion alarm that sounds within 30 seconds of a blocked line",
+    "start": "requirements",
+    "moves": ["design", "build-to-spec", "verify-against-spec", "release-gate", "end"],
+    "gates": ["requirements", "release-gate"]
+  },
+  {
+    "name": "verification finds a failed trace",
+    "request": "Verify the occlusion alarm build against its requirements",
+    "start": "verify-against-spec",
+    "moves": ["problem-report:fail", "verify-against-spec", "release-gate", "end"],
+    "gates": ["release-gate"]
+  },
+  {
+    "name": "a change request to an approved requirement",
+    "request": "Change the alarm threshold from 30 to 20 seconds",
+    "start": "change-request",
+    "moves": ["end"],
+    "gates": ["change-request"]
+  }
+]
